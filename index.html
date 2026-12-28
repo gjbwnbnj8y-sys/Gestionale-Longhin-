@@ -131,6 +131,9 @@ $('runOcr').onclick=async()=>{
   if(!window.Tesseract){await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=OCR_CDN;s.onload=resolve;s.onerror=()=>reject(new Error('Impossibile scaricare il motore OCR. Controlla la connessione.'));document.head.appendChild(s);});}
   $('ocrStatus').textContent='Lettura in corso sul dispositivo…';
   const worker=await Tesseract.createWorker('ita');
+  // PSM 11 (testo sparso) è più adatto agli estratti conto: mantiene separate le colonne
+  // descrizione/importo e riduce gli importi fantasma creati fondendo righe adiacenti.
+  await worker.setParameters({tessedit_pageseg_mode:'11', preserve_interword_spaces:'1'});
   const result=await worker.recognize(file, {}, {text:true, blocks:true});
   await worker.terminate();
   $('ocrText').value=result.data.text||'';
