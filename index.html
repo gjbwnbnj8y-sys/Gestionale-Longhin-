@@ -29,6 +29,17 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
 @media(min-width:650px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
 </style></head>
 <body>
+
+<div id="authGate" style="position:fixed;inset:0;z-index:9999;background:#172554;color:white;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center">
+ <div style="width:100%;max-width:360px">
+  <div style="font-size:58px;margin-bottom:16px">🔐</div>
+  <h1 style="font-size:25px;margin:0 0 8px">Longhin protetto</h1>
+  <p id="authMessage" style="color:#cbd5e1;line-height:1.5">Configura l'accesso biometrico del tuo iPhone.</p>
+  <button id="authButton" style="width:100%;border:0;border-radius:12px;padding:15px;background:#60a5fa;color:#10214f;font-size:16px;font-weight:800;margin-top:18px">Attiva Face ID</button>
+  <p style="font-size:11px;color:#cbd5e1;margin-top:16px">L'autenticazione è gestita da iOS. Se il dispositivo lo consente, potrebbe essere richiesto il codice iPhone come alternativa.</p>
+ </div>
+</div>
+
 <header><h1>Longhin · Gestione finanze</h1><p>Archivio locale sul dispositivo · versione di prova</p></header>
 <nav id="tabs">
 <button class="active" data-page="home">Riepilogo</button><button data-page="mov">Movimenti</button><button data-page="fatt">Fatture</button><button data-page="scad">Scadenze</button><button data-page="backup">Dati e backup</button>
@@ -54,7 +65,13 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
 <div class="row"><div><label>Categoria</label><select id="mcat"><option>Carburante</option><option>Manutenzione auto</option><option>Assicurazioni</option><option>Pedaggi e parcheggi</option><option>Commissioni</option><option>Incassi clienti</option><option>Spesa alimentare</option><option>Casa e utenze</option><option>Trasporti</option><option>Altro</option></select></div><div><label>Conto</label><select id="maccount"><option>Intesa Sanpaolo</option><option>Contanti</option><option>Altro</option></select></div></div>
 <button class="primary" id="addMove">Salva movimento</button></div>
 <div class="card"><h3>Elenco movimenti</h3><label>Filtra per ambito</label><select id="filterScope"><option value="">Tutti</option><option>Autonoleggio Longhin</option><option>Personale</option></select><div id="moves"></div></div>
-<div class="card"><h3>Importa da CSV</h3><p class="sub">Puoi importare un file CSV esportato dalla banca. Gli screenshot non vengono ancora letti automaticamente in questa versione.</p><input type="file" id="csvfile" accept=".csv,text/csv"><button class="secondary" id="importCsv">Importa CSV</button></div>
+<div class="card"><h3>Importa screenshot Intesa Sanpaolo</h3>
+<p class="sub">L'immagine viene elaborata sul dispositivo. Al primo utilizzo il motore OCR e il modello italiano vengono scaricati da internet; lo screenshot non viene caricato su un server.</p>
+<label>Seleziona uno screenshot dalla galleria</label><input type="file" id="bankImage" accept="image/*">
+<button class="primary" id="runOcr">Leggi screenshot</button><p class="sub" id="ocrStatus">Nessuna immagine selezionata.</p>
+<div id="ocrReview" hidden><label>Testo riconosciuto (puoi correggerlo)</label><textarea id="ocrText" rows="7"></textarea><button class="secondary" id="parseOcr">Estrai movimenti da questo testo</button><div id="ocrCandidates"></div></div>
+</div>
+<div class="card"><h3>Importa da CSV</h3><p class="sub">Puoi anche importare un file CSV esportato dalla banca.</p><input type="file" id="csvfile" accept=".csv,text/csv"><button class="secondary" id="importCsv">Importa CSV</button></div>
 </section>
 <section id="fatt" class="page">
 <h2>Fatture</h2><div class="card"><h3>Registra fattura</h3>
@@ -74,7 +91,7 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
 <section id="backup" class="page">
 <h2>Dati e backup</h2><div class="card"><h3>Esporta una copia</h3><p class="sub">Scarica un file JSON con movimenti, fatture e scadenze. Conservalo in un luogo sicuro.</p><button class="primary" id="export">Esporta backup</button></div>
 <div class="card"><h3>Ripristina backup</h3><input type="file" id="restorefile" accept=".json,application/json"><button class="secondary" id="restore">Ripristina dati</button></div>
-<div class="card"><h3>Privacy e limiti della prova</h3><p class="sub">Questa versione non si collega direttamente a Intesa Sanpaolo, non invia dati online e non include ancora OCR automatico degli screenshot, notifiche push o sincronizzazione tra dispositivi. I dati restano nel browser locale. Per evitare perdite, esporta spesso il backup.</p></div>
+<div class="card"><h3>Privacy e limiti della prova</h3><p class="sub">Questa versione non si collega direttamente a Intesa Sanpaolo, non invia dati online e include una prima funzione OCR sperimentale per screenshot; il motore e il modello italiano vengono scaricati al primo uso. Non include notifiche push o sincronizzazione tra dispositivi. I dati restano nel browser locale. Per evitare perdite, esporta spesso il backup.</p></div>
 </section>
 </main><footer>Versione iniziale · dati salvati localmente sul dispositivo</footer>
 <script>
@@ -101,6 +118,103 @@ window.toggleDue=id=>{let x=db.dues.find(x=>x.id===id);x.done=!x.done;save()};
 $('export').onclick=()=>{let a=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}));a.href=u;a.download='backup-gestionale-longhin.json';a.click();URL.revokeObjectURL(u)};
 $('restore').onclick=()=>{let f=$('restorefile').files[0];if(!f)return alert('Seleziona un file JSON.');let r=new FileReader();r.onload=()=>{try{let d=JSON.parse(r.result);if(!d.moves||!d.invoices||!d.dues)throw 0;if(confirm('Il ripristino sostituirà i dati attuali. Continuare?')){db=d;save();alert('Backup ripristinato.')}}catch(e){alert('File di backup non valido.')}};r.readAsText(f)};
 $('importCsv').onclick=()=>{let f=$('csvfile').files[0];if(!f)return alert('Seleziona un CSV.');let r=new FileReader();r.onload=()=>{let lines=r.result.split(/\r?\n/).filter(Boolean);let count=0;for(let i=1;i<lines.length;i++){let p=lines[i].split(/[;,]/).map(s=>s.trim().replace(/^"|"$/g,''));if(p.length<3)continue;let date=p[0],desc=p[1],raw=p[2].replace(/\./g,'').replace(',','.');let amount=Number(raw);if(!date||!desc||!Number.isFinite(amount)||!amount)continue;let exists=db.moves.some(x=>x.date===date&&x.desc===desc&&x.amount===Math.abs(amount));if(exists)continue;db.moves.push({id:Date.now()+i,date,desc,amount:Math.abs(amount),type:amount<0?'out':'in',scope:'Autonoleggio Longhin',cat:'Altro',account:'Intesa Sanpaolo'});count++}save();alert('Importati '+count+' movimenti. Controlla che colonne e segno degli importi siano corretti.')};r.readAsText(f,'utf-8')};
+// OCR sperimentale: Tesseract.js elabora l'immagine nel browser; il file immagine non viene inviato.
+const OCR_CDN='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+$('runOcr').onclick=async()=>{
+ const file=$('bankImage').files[0]; if(!file){alert('Seleziona prima uno screenshot.');return;}
+ $('ocrStatus').textContent='Preparazione del motore OCR…'; $('runOcr').disabled=true;
+ try{
+  if(!window.Tesseract){await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=OCR_CDN;s.onload=resolve;s.onerror=()=>reject(new Error('Impossibile scaricare il motore OCR. Controlla la connessione.'));document.head.appendChild(s);});}
+  $('ocrStatus').textContent='Lettura in corso sul dispositivo…';
+  const worker=await Tesseract.createWorker('ita');
+  const result=await worker.recognize(file);
+  await worker.terminate();
+  $('ocrText').value=result.data.text||'';
+  $('ocrReview').hidden=false;
+  $('ocrStatus').textContent='Lettura completata. Controlla il testo riconosciuto: date e importi potrebbero richiedere correzioni.';
+  parseOcrText();
+ }catch(e){$('ocrStatus').textContent='Errore OCR: '+e.message;alert('Non sono riuscito a leggere lo screenshot. Puoi riprovare o usare il CSV.');}
+ finally{$('runOcr').disabled=false;}
+};
+function suggestCategory(desc){
+ const s=desc.toLowerCase();
+ if(/superstore|supermerc|market|esselunga|coop|lidl|carrefour/.test(s))return 'Spesa alimentare';
+ if(/carbur|benzina|eni|q8|ip\b|tamoil/.test(s))return 'Carburante';
+ if(/autostr|pedaggio|telepass|parchegg/.test(s))return 'Pedaggi e parcheggi';
+ if(/assicur/.test(s))return 'Assicurazioni';
+ if(/bonifico|accredito|incasso/.test(s))return 'Incassi clienti';
+ if(/prelievo/.test(s))return 'Altro';
+ return 'Altro';
+}
+function parseOcrText(){
+ const lines=$('ocrText').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+ const dateRe=/\b(\d{1,2})[./-](\d{1,2})[./-](\d{4})\b/;
+ const amtRe=/(-?\s?\d{1,3}(?:\.\d{3})*,\d{2}|-?\s?\d+,\d{2})\s*€?/;
+ let currentDate=today(), found=[];
+ for(let i=0;i<lines.length;i++){
+  const line=lines[i]; const dm=line.match(dateRe);
+  if(dm)currentDate=`${dm[3]}-${dm[2].padStart(2,'0')}-${dm[1].padStart(2,'0')}`;
+  const am=line.match(amtRe);
+  if(!am)continue;
+  let desc=line.replace(am[0],' ').replace(/[€|]/g,' ').replace(/\s+/g,' ').trim();
+  if(!desc || /^oggi$/i.test(desc)){
+   desc=(lines.slice(Math.max(0,i-2),i).filter(x=>!dateRe.test(x)&&!amtRe.test(x)).slice(-1)[0]||'Movimento bancario');
+  }
+  const normalized=am[1].replace(/\s/g,'').replace(/\./g,'').replace(',','.');
+  const signed=Number(normalized);
+  if(!Number.isFinite(signed)||signed===0)continue;
+  const amount=Math.abs(signed), type=signed<0?'out':'in';
+  if(!found.some(x=>x.date===currentDate&&x.desc===desc&&x.amount===amount))
+   found.push({date:currentDate,desc,amount,type,cat:suggestCategory(desc)});
+ }
+ $('ocrCandidates').innerHTML=found.length?'<h3>Movimenti individuati – verifica prima di importare</h3>'+found.map((x,i)=>`<div class="card"><label>Descrizione</label><input id="ocd${i}" value="${esc(x.desc)}"><div class="row"><div><label>Data</label><input id="oct${i}" type="date" value="${x.date}"></div><div><label>Importo (€)</label><input id="oca${i}" type="number" step="0.01" value="${x.amount}"></div></div><div class="row"><div><label>Tipo</label><select id="ocy${i}"><option value="out" ${x.type==='out'?'selected':''}>Uscita</option><option value="in" ${x.type==='in'?'selected':''}>Entrata</option></select></div><div><label>Categoria suggerita</label><select id="occ${i}">${['Carburante','Manutenzione auto','Assicurazioni','Pedaggi e parcheggi','Commissioni','Incassi clienti','Spesa alimentare','Casa e utenze','Trasporti','Altro'].map(c=>`<option ${c===x.cat?'selected':''}>${c}</option>`).join('')}</select></div></div><label>Ambito</label><select id="ocs${i}"><option>Autonoleggio Longhin</option><option>Personale</option></select></div>`).join('')+`<button class="primary" id="confirmOcr">Conferma e importa ${found.length} movimenti</button>`:'<p class="empty">Non ho individuato importi riconoscibili. Correggi il testo qui sopra e riprova.</p>';
+ if(found.length){$('confirmOcr').onclick=()=>{let added=0;found.forEach((x,i)=>{const desc=$('ocd'+i).value.trim(),date=$('oct'+i).value,amount=Number($('oca'+i).value),type=$('ocy'+i).value;if(!desc||!date||!amount)return;const duplicate=db.moves.some(m=>m.date===date&&m.desc.toLowerCase()===desc.toLowerCase()&&m.amount===amount);if(duplicate)return;db.moves.push({id:Date.now()+i,date,desc,amount,type,scope:$('ocs'+i).value,cat:$('occ'+i).value,account:'Intesa Sanpaolo'});added++;});save();alert('Importati '+added+' movimenti. I duplicati sono stati saltati.');$('ocrCandidates').innerHTML='';};}
+}
+$('parseOcr').onclick=parseOcrText;
+
+// Blocco biometrico WebAuthn: credenziale platform, verifica utente obbligatoria.
+const AUTH_KEY='longhin_webauthn_credential_v1';
+const gate=$('authGate'), authBtn=$('authButton'), authMsg=$('authMessage');
+function b64u(buf){return btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+function fromB64u(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return Uint8Array.from(atob(s),c=>c.charCodeAt(0));}
+function rand(n=32){const a=new Uint8Array(n);crypto.getRandomValues(a);return a;}
+function hasBiometricSupport(){return window.isSecureContext && !!window.PublicKeyCredential && !!navigator.credentials;}
+async function registerBiometric(){
+ if(!hasBiometricSupport())throw new Error('Face ID tramite Safari richiede un indirizzo HTTPS e un iPhone compatibile. Apri il gestionale in Safari aggiornato.');
+ const userId=rand(16);
+ const cred=await navigator.credentials.create({publicKey:{
+  challenge:rand(),rp:{name:'Longhin Gestione Finanze',id:location.hostname},
+  user:{id:userId,name:'utente-longhin',displayName:'Utente Longhin'},
+  pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],
+  authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required',residentKey:'preferred'},
+  timeout:60000,attestation:'none'
+ }});
+ if(!cred)throw new Error('Registrazione biometrica annullata.');
+ localStorage.setItem(AUTH_KEY,b64u(cred.rawId));
+}
+async function verifyBiometric(){
+ const saved=localStorage.getItem(AUTH_KEY);
+ if(!saved){await registerBiometric();return;}
+ if(!hasBiometricSupport())throw new Error('Autenticazione biometrica non disponibile. Apri l’indirizzo HTTPS in Safari.');
+ const assertion=await navigator.credentials.get({publicKey:{
+  challenge:rand(),allowCredentials:[{type:'public-key',id:fromB64u(saved)}],
+  userVerification:'required',timeout:60000
+ }});
+ if(!assertion)throw new Error('Autenticazione non completata.');
+}
+function unlockApp(){gate.style.display='none';}
+authBtn.onclick=async()=>{
+ authBtn.disabled=true;authMsg.textContent='Conferma l’identità sul tuo iPhone…';
+ try{
+  await verifyBiometric();
+  unlockApp();
+  authMsg.textContent='Accesso verificato.';
+ }catch(e){
+  authMsg.textContent=e.message||'Autenticazione non riuscita. Riprova.';
+ }finally{authBtn.disabled=false;authBtn.textContent=localStorage.getItem(AUTH_KEY)?'Sblocca con Face ID':'Attiva Face ID';}
+};
+if(localStorage.getItem(AUTH_KEY))authBtn.textContent='Sblocca con Face ID';
+
 render();
 if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(()=>{})); }
 </script></body></html>

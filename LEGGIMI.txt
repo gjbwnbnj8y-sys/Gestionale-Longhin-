@@ -1,26 +1,29 @@
-LONGHIN - GESTIONE FINANZE (prima versione PWA)
+LONGHIN - PACCHETTO COMPLETO AGGIORNATO
 
-CONTENUTO
-- index.html: applicazione
-- manifest.webmanifest: configurazione installazione
-- sw.js: cache offline dopo il primo accesso
-- icon.svg: icona
+Carica nella cartella principale del repository GitHub questi file:
+- index.html
+- manifest.webmanifest
+- sw.js
+- icon.svg
+
+Sovrascrivi i file omonimi già presenti. Non caricare lo ZIP nel repository.
+
+FUNZIONI
+- Movimenti personali e Autonoleggio Longhin
+- Fatture e scadenze
+- Backup JSON
+- Import CSV semplice
+- OCR sperimentale screenshot con Tesseract.js; il motore e il modello italiano vengono scaricati al primo utilizzo
+- Accesso biometrico WebAuthn con autenticatore del dispositivo e userVerification obbligatoria
+
+BIOMETRIA
+Al primo avvio, tocca "Attiva Face ID" e completa la richiesta iOS.
+Nei successivi accessi, tocca "Sblocca con Face ID".
+Safari/iOS può offrire il codice del dispositivo come alternativa: il web standard non consente a una pagina di imporre esclusivamente Face ID e vietare ogni fallback.
+La protezione è un blocco di accesso client-side, non una cassaforte bancaria: i dati restano nel browser e non sono cifrati separatamente. Non archiviare credenziali bancarie o dati altamente sensibili.
 
 IMPORTANTE
-Questa cartella e' un pacchetto pronto per essere pubblicato su un hosting statico HTTPS.
-Non basta aprire index.html da File per installare una PWA su iPhone.
-Dopo la pubblicazione su HTTPS, aprire l'indirizzo con Safari > Condividi > Aggiungi alla schermata Home.
-
-PRIVACY
-I movimenti e le fatture vengono salvati nel localStorage del browser sul dispositivo.
-Il pacchetto non contiene collegamenti bancari e non invia i dati a un server.
-Il codice puo' essere ospitato separatamente dai dati finanziari.
-
-LIMITI ATTUALI
-- Nessun OCR degli screenshot bancari.
-- Nessun collegamento diretto a Intesa Sanpaolo.
-- Import CSV semplice: va adattato e verificato sul file esportato dalla banca.
-- Nessuna notifica push.
-- Esportare periodicamente il backup JSON dalla sezione Dati e backup.
-
-Per installazione PWA serve hosting HTTPS. Questo pacchetto non e' ancora pubblicato online.
+- L'autenticazione WebAuthn richiede HTTPS e un browser iOS compatibile.
+- Il blocco protegge l'accesso ordinario all'interfaccia, ma non equivale alla sicurezza di un'app nativa bancaria.
+- Esporta regolarmente il backup.
+- OCR è sperimentale; verifica i movimenti prima di importarli.
