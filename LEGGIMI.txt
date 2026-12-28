@@ -34,3 +34,7 @@ VERSIONE 8
 - Nessun movimento viene salvato senza conferma manuale.
 
 VERSIONE 10: aggiunta importazione fatture da immagini e PDF. Il sistema esegue OCR sul dispositivo; i campi estratti sono una bozza e devono essere verificati manualmente prima del salvataggio. Per PDF scansionati legge la prima pagina. Al primo uso scarica Tesseract/PDF.js da CDN.
+
+
+BACKUP SU IPHONE / ICLOUD DRIVE
+Apri Dati e backup e premi “Backup · Salva su File”. Su iPhone si apre il menu Condividi: scegli “Salva su File”, poi iCloud Drive e la cartella Longhin Gestionale (puoi crearla se non esiste). Il file backup-gestionale-longhin.json contiene movimenti, fatture e scadenze. Per ripristinarlo, seleziona il file nella sezione Ripristina backup e premi Ripristina dati. Il backup JSON non è cifrato: proteggi il tuo account iCloud e non condividerlo.
