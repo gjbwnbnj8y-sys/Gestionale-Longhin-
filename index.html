@@ -118,8 +118,9 @@ window.toggleDue=id=>{let x=db.dues.find(x=>x.id===id);x.done=!x.done;save()};
 $('export').onclick=()=>{let a=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}));a.href=u;a.download='backup-gestionale-longhin.json';a.click();URL.revokeObjectURL(u)};
 $('restore').onclick=()=>{let f=$('restorefile').files[0];if(!f)return alert('Seleziona un file JSON.');let r=new FileReader();r.onload=()=>{try{let d=JSON.parse(r.result);if(!d.moves||!d.invoices||!d.dues)throw 0;if(confirm('Il ripristino sostituirà i dati attuali. Continuare?')){db=d;save();alert('Backup ripristinato.')}}catch(e){alert('File di backup non valido.')}};r.readAsText(f)};
 $('importCsv').onclick=()=>{let f=$('csvfile').files[0];if(!f)return alert('Seleziona un CSV.');let r=new FileReader();r.onload=()=>{let lines=r.result.split(/\r?\n/).filter(Boolean);let count=0;for(let i=1;i<lines.length;i++){let p=lines[i].split(/[;,]/).map(s=>s.trim().replace(/^"|"$/g,''));if(p.length<3)continue;let date=p[0],desc=p[1],raw=p[2].replace(/\./g,'').replace(',','.');let amount=Number(raw);if(!date||!desc||!Number.isFinite(amount)||!amount)continue;let exists=db.moves.some(x=>x.date===date&&x.desc===desc&&x.amount===Math.abs(amount));if(exists)continue;db.moves.push({id:Date.now()+i,date,desc,amount:Math.abs(amount),type:amount<0?'out':'in',scope:'Autonoleggio Longhin',cat:'Altro',account:'Intesa Sanpaolo'});count++}save();alert('Importati '+count+' movimenti. Controlla che colonne e segno degli importi siano corretti.')};r.readAsText(f,'utf-8')};
-// OCR sperimentale: Tesseract.js elabora l'immagine nel browser; il file immagine non viene inviato.
+// OCR locale con lettura per colonne e righe: non crea movimenti se descrizione/importo non sono associabili.
 const OCR_CDN='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+let lastOcrLines=[];
 $('runOcr').onclick=async()=>{
  const file=$('bankImage').files[0]; if(!file){alert('Seleziona prima uno screenshot.');return;}
  $('ocrStatus').textContent='Preparazione del motore OCR…'; $('runOcr').disabled=true;
@@ -127,15 +128,18 @@ $('runOcr').onclick=async()=>{
   if(!window.Tesseract){await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src=OCR_CDN;s.onload=resolve;s.onerror=()=>reject(new Error('Impossibile scaricare il motore OCR. Controlla la connessione.'));document.head.appendChild(s);});}
   $('ocrStatus').textContent='Lettura in corso sul dispositivo…';
   const worker=await Tesseract.createWorker('ita');
-  const result=await worker.recognize(file);
+  const result=await worker.recognize(file, {}, {text:true, blocks:true});
   await worker.terminate();
   $('ocrText').value=result.data.text||'';
   $('ocrReview').hidden=false;
-  $('ocrStatus').textContent='Lettura completata. Controlla il testo riconosciuto: date e importi potrebbero richiedere correzioni.';
-  parseOcrText();
- }catch(e){$('ocrStatus').textContent='Errore OCR: '+e.message;alert('Non sono riuscito a leggere lo screenshot. Puoi riprovare o usare il CSV.');}
+  lastOcrLines=(result.data.lines||[]).map(l=>({text:(l.text||'').trim(),bbox:l.bbox||{},confidence:l.confidence??0})).filter(l=>l.text);
+  const dims=await getImageDimensions(file);
+  $('ocrStatus').textContent='Lettura completata. Controlla le proposte: nessun movimento viene salvato senza conferma.';
+  parseOcrLayout(lastOcrLines,dims.width,dims.height);
+ }catch(e){$('ocrStatus').textContent='Errore OCR: '+e.message;alert('Non sono riuscito a leggere lo screenshot. Riprova con un’immagine più nitida.');}
  finally{$('runOcr').disabled=false;}
 };
+function getImageDimensions(file){return new Promise((resolve,reject)=>{const u=URL.createObjectURL(file),im=new Image();im.onload=()=>{resolve({width:im.naturalWidth,height:im.naturalHeight});URL.revokeObjectURL(u)};im.onerror=()=>{URL.revokeObjectURL(u);reject(new Error('Immagine non leggibile.'))};im.src=u;});}
 function suggestCategory(desc){
  const s=desc.toLowerCase();
  if(/superstore|supermerc|market|esselunga|coop|lidl|carrefour/.test(s))return 'Spesa alimentare';
@@ -143,34 +147,59 @@ function suggestCategory(desc){
  if(/autostr|pedaggio|telepass|parchegg/.test(s))return 'Pedaggi e parcheggi';
  if(/assicur/.test(s))return 'Assicurazioni';
  if(/bonifico|accredito|incasso/.test(s))return 'Incassi clienti';
- if(/prelievo/.test(s))return 'Altro';
  return 'Altro';
 }
-function parseOcrText(){
- const lines=$('ocrText').value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
- const dateRe=/\b(\d{1,2})[./-](\d{1,2})[./-](\d{4})\b/;
- const amtRe=/(-?\s?\d{1,3}(?:\.\d{3})*,\d{2}|-?\s?\d+,\d{2})\s*€?/;
- let currentDate=today(), found=[];
- for(let i=0;i<lines.length;i++){
-  const line=lines[i]; const dm=line.match(dateRe);
-  if(dm)currentDate=`${dm[3]}-${dm[2].padStart(2,'0')}-${dm[1].padStart(2,'0')}`;
-  const am=line.match(amtRe);
-  if(!am)continue;
-  let desc=line.replace(am[0],' ').replace(/[€|]/g,' ').replace(/\s+/g,' ').trim();
-  if(!desc || /^oggi$/i.test(desc)){
-   desc=(lines.slice(Math.max(0,i-2),i).filter(x=>!dateRe.test(x)&&!amtRe.test(x)).slice(-1)[0]||'Movimento bancario');
-  }
-  const normalized=am[1].replace(/\s/g,'').replace(/\./g,'').replace(',','.');
-  const signed=Number(normalized);
-  if(!Number.isFinite(signed)||signed===0)continue;
-  const amount=Math.abs(signed), type=signed<0?'out':'in';
-  if(!found.some(x=>x.date===currentDate&&x.desc===desc&&x.amount===amount))
-   found.push({date:currentDate,desc,amount,type,cat:suggestCategory(desc)});
- }
- $('ocrCandidates').innerHTML=found.length?'<h3>Movimenti individuati – verifica prima di importare</h3>'+found.map((x,i)=>`<div class="card"><label>Descrizione</label><input id="ocd${i}" value="${esc(x.desc)}"><div class="row"><div><label>Data</label><input id="oct${i}" type="date" value="${x.date}"></div><div><label>Importo (€)</label><input id="oca${i}" type="number" step="0.01" value="${x.amount}"></div></div><div class="row"><div><label>Tipo</label><select id="ocy${i}"><option value="out" ${x.type==='out'?'selected':''}>Uscita</option><option value="in" ${x.type==='in'?'selected':''}>Entrata</option></select></div><div><label>Categoria suggerita</label><select id="occ${i}">${['Carburante','Manutenzione auto','Assicurazioni','Pedaggi e parcheggi','Commissioni','Incassi clienti','Spesa alimentare','Casa e utenze','Trasporti','Altro'].map(c=>`<option ${c===x.cat?'selected':''}>${c}</option>`).join('')}</select></div></div><label>Ambito</label><select id="ocs${i}"><option>Autonoleggio Longhin</option><option>Personale</option></select></div>`).join('')+`<button class="primary" id="confirmOcr">Conferma e importa ${found.length} movimenti</button>`:'<p class="empty">Non ho individuato importi riconoscibili. Correggi il testo qui sopra e riprova.</p>';
- if(found.length){$('confirmOcr').onclick=()=>{let added=0;found.forEach((x,i)=>{const desc=$('ocd'+i).value.trim(),date=$('oct'+i).value,amount=Number($('oca'+i).value),type=$('ocy'+i).value;if(!desc||!date||!amount)return;const duplicate=db.moves.some(m=>m.date===date&&m.desc.toLowerCase()===desc.toLowerCase()&&m.amount===amount);if(duplicate)return;db.moves.push({id:Date.now()+i,date,desc,amount,type,scope:$('ocs'+i).value,cat:$('occ'+i).value,account:'Intesa Sanpaolo'});added++;});save();alert('Importati '+added+' movimenti. I duplicati sono stati saltati.');$('ocrCandidates').innerHTML='';};}
+function parseEuro(text){
+ const t=text.replace(/\s/g,'').replace(/€/g,'');
+ const m=t.match(/[+\-−]?\d[\d.]*,\d{2}/);
+ if(!m)return null;
+ const raw=m[0], sign=raw.startsWith('-')||raw.startsWith('−')?-1:raw.startsWith('+')?1:0;
+ const n=Number(raw.replace(/[+\-−]/g,'').replace(/\./g,'').replace(',','.'));
+ if(!Number.isFinite(n)||n<=0)return null;
+ return {amount:n,sign,raw};
 }
-$('parseOcr').onclick=parseOcrText;
+function isMetaLine(t){return /^(carta\b|conto\b|xme\b|wallet\b|non contabilizzato\b|disponibile\b|saldo\b)/i.test(t)||/^\*{2,}/.test(t);}
+function parseOcrLayout(lines,width,height){
+ const valid=lines.filter(l=>Number.isFinite(l.bbox.x0)&&Number.isFinite(l.bbox.y0));
+ if(!valid.length||!width){$('ocrCandidates').innerHTML='<p class="empty">Non riesco ad associare con sicurezza le righe e gli importi. Non ho importato nulla. Puoi controllare il testo OCR qui sopra.</p>';return;}
+ const sorted=[...valid].sort((a,b)=>a.bbox.y0-b.bbox.y0);
+ const dateRe=/\b(\d{1,2})[./-](\d{1,2})[./-](\d{4})\b/;
+ const groups=[];let current=null;
+ for(const l of sorted){
+  const dm=l.text.match(dateRe);
+  if(dm){current={date:`${dm[3]}-${dm[2].padStart(2,'0')}-${dm[1].padStart(2,'0')}`,start:l.bbox.y0,lines:[]};groups.push(current);continue;}
+  if(!current){if(!groups.length){current={date:today(),start:0,lines:[]};groups.push(current);} }
+  current.lines.push(l);
+ }
+ const candidates=[];
+ for(const g of groups){
+  const left=g.lines.filter(l=>l.bbox.x0<width*.68&&!isMetaLine(l.text)&&/[A-Za-zÀ-ÿ]/.test(l.text)&&!/^oggi$/i.test(l.text));
+  const right=g.lines.filter(l=>l.bbox.x0>width*.48&&parseEuro(l.text));
+  if(!left.length||!right.length)continue;
+  // Prima riga descrittiva = intestazione movimento; righe successive ravvicinate possono completarla.
+  const title=[...left].sort((a,b)=>a.bbox.y0-b.bbox.y0)[0];
+  const ty=(title.bbox.y0+title.bbox.y1)/2;
+  const amountLine=[...right].sort((a,b)=>Math.abs((a.bbox.y0+a.bbox.y1)/2-ty)-Math.abs((b.bbox.y0+b.bbox.y1)/2-ty))[0];
+  const ay=(amountLine.bbox.y0+amountLine.bbox.y1)/2;
+  if(Math.abs(ay-ty)>Math.max(90,height*.035))continue;
+  const descLines=left.filter(l=>{const cy=(l.bbox.y0+l.bbox.y1)/2;return cy>=ty-8&&cy<=ty+Math.max(58,height*.025)}).sort((a,b)=>a.bbox.y0-b.bbox.y0);
+  let desc=descLines.map(l=>l.text).join(' ').replace(/\s+/g,' ').trim();
+  desc=desc.replace(/\s+(?:carta|conto)\s+\d.*$/i,'').trim();
+  const parsed=parseEuro(amountLine.text);
+  if(!desc||!parsed)continue;
+  // Il segno è obbligatorio: importi senza segno restano fuori per evitare entrate/uscite inventate.
+  if(parsed.sign===0)continue;
+  candidates.push({date:g.date,desc,amount:parsed.amount,type:parsed.sign<0?'out':'in',cat:suggestCategory(desc),confidence:Math.min(title.confidence||0,amountLine.confidence||0),source:amountLine.text});
+ }
+ const unique=[];for(const x of candidates){if(!unique.some(y=>y.date===x.date&&y.amount===x.amount&&y.type===x.type&&y.desc.toLowerCase()===x.desc.toLowerCase()))unique.push(x);}
+ renderOcrCandidates(unique);
+}
+function renderOcrCandidates(found){
+ if(!found.length){$('ocrCandidates').innerHTML='<p class="empty">Non ho trovato movimenti completi e sicuri. Non ho importato nulla: verifica il testo OCR o prova uno screenshot meno ritagliato e più nitido.</p>';return;}
+ $('ocrCandidates').innerHTML='<h3>Proposte da verificare – non ancora salvate</h3><p class="sub">Sono mostrati solo importi con segno e descrizione associati sulla stessa riga. Controlla ogni voce prima di confermare.</p>'+found.map((x,i)=>`<div class="card"><label>Descrizione</label><input id="ocd${i}" value="${esc(x.desc)}"><div class="row"><div><label>Data</label><input id="oct${i}" type="date" value="${x.date}"></div><div><label>Importo (€)</label><input id="oca${i}" type="number" step="0.01" value="${x.amount}"></div></div><div class="row"><div><label>Tipo</label><select id="ocy${i}"><option value="out" ${x.type==='out'?'selected':''}>Uscita</option><option value="in" ${x.type==='in'?'selected':''}>Entrata</option></select></div><div><label>Categoria</label><select id="occ${i}">${['Carburante','Manutenzione auto','Assicurazioni','Pedaggi e parcheggi','Commissioni','Incassi clienti','Spesa alimentare','Casa e utenze','Trasporti','Altro'].map(c=>`<option ${c===x.cat?'selected':''}>${c}</option>`).join('')}</select></div></div><label>Ambito</label><select id="ocs${i}"><option>Autonoleggio Longhin</option><option>Personale</option></select><p class="sub">Testo importo letto: ${esc(x.source)}</p></div>`).join('')+`<button class="primary" id="confirmOcr">Conferma e importa ${found.length} movimenti</button>`;
+ $('confirmOcr').onclick=()=>{let added=0;found.forEach((x,i)=>{const desc=$('ocd'+i).value.trim(),date=$('oct'+i).value,amount=Number($('oca'+i).value),type=$('ocy'+i).value;if(!desc||!date||!Number.isFinite(amount)||amount<=0)return;const duplicate=db.moves.some(m=>m.date===date&&m.desc.toLowerCase()===desc.toLowerCase()&&m.amount===amount&&m.type===type);if(duplicate)return;db.moves.push({id:Date.now()+i,date,desc,amount,type,scope:$('ocs'+i).value,cat:$('occ'+i).value,account:'Intesa Sanpaolo'});added++;});save();alert('Importati '+added+' movimenti. Controlla il riepilogo.');$('ocrCandidates').innerHTML='';};
+}
+$('parseOcr').onclick=()=>{if(lastOcrLines.length){getImageDimensions($('bankImage').files[0]).then(d=>parseOcrLayout(lastOcrLines,d.width,d.height));}else $('ocrCandidates').innerHTML='<p class="empty">Per estrarre i movimenti seleziona e leggi nuovamente lo screenshot.</p>';};
 
 // Blocco biometrico WebAuthn: credenziale platform, verifica utente obbligatoria.
 const AUTH_KEY='longhin_webauthn_credential_v1';

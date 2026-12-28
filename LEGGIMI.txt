@@ -27,3 +27,6 @@ IMPORTANTE
 - Il blocco protegge l'accesso ordinario all'interfaccia, ma non equivale alla sicurezza di un'app nativa bancaria.
 - Esporta regolarmente il backup.
 - OCR è sperimentale; verifica i movimenti prima di importarli.
+
+
+AGGIORNAMENTO v4: OCR rielaborato per associare descrizioni e importi in base alla posizione delle righe nello screenshot. Gli importi senza segno o non associabili vengono esclusi; nessun movimento viene salvato senza conferma manuale. I dati locali esistenti vengono mantenuti se si sostituiscono i file sullo stesso sito e nello stesso browser.
