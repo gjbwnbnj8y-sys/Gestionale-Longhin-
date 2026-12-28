@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#172554">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>Longhin – Gestione finanze</title>
+<style>
+:root{--navy:#172554;--blue:#2563eb;--bg:#f3f5f9;--card:#fff;--muted:#64748b;--line:#e2e8f0;--green:#15803d;--red:#b91c1c}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#0f172a;font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+header{background:var(--navy);color:white;padding:22px 18px 18px;position:sticky;top:0;z-index:5}header h1{font-size:21px;margin:0 0 4px}header p{margin:0;color:#cbd5e1;font-size:13px}
+nav{display:flex;gap:7px;overflow:auto;padding:10px;background:white;border-bottom:1px solid var(--line);position:sticky;top:72px;z-index:4}
+nav button{white-space:nowrap;border:0;border-radius:20px;padding:9px 13px;background:#eef2ff;color:#1e3a8a;font-weight:600}nav button.active{background:var(--navy);color:white}
+main{max-width:900px;margin:auto;padding:15px}.page{display:none}.page.active{display:block}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.card{background:var(--card);border:1px solid var(--line);border-radius:15px;padding:15px;margin-bottom:12px;box-shadow:0 1px 2px #0f172a08}
+.metric small{color:var(--muted);display:block}.metric strong{font-size:22px;display:block;margin-top:5px}.green{color:var(--green)}.red{color:var(--red)}
+h2{font-size:18px;margin:6px 0 13px}h3{font-size:15px;margin:0 0 12px}
+label{display:block;font-size:13px;font-weight:600;color:#334155;margin:10px 0 5px}
+input,select,textarea{width:100%;padding:11px;border:1px solid #cbd5e1;border-radius:10px;background:white;font:inherit;color:#0f172a}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button.primary{background:var(--blue);color:white;border:0;border-radius:10px;padding:12px 15px;font-weight:700;margin-top:12px;width:100%}
+button.secondary{background:#e2e8f0;color:#0f172a;border:0;border-radius:9px;padding:9px 12px;font-weight:600}
+.listitem{padding:11px 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:12px}.listitem:last-child{border:0}.sub{color:var(--muted);font-size:12px;margin-top:3px}
+.amount{font-weight:700;white-space:nowrap}.empty{color:var(--muted);font-size:13px;padding:10px 0}
+.actions{display:flex;gap:8px;flex-wrap:wrap}.actions button{flex:1}
+.notice{font-size:13px;color:#475569;background:#eff6ff;border-radius:10px;padding:12px;line-height:1.45}
+footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
+@media(min-width:650px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+</style></head>
+<body>
+<header><h1>Longhin · Gestione finanze</h1><p>Archivio locale sul dispositivo · versione di prova</p></header>
+<nav id="tabs">
+<button class="active" data-page="home">Riepilogo</button><button data-page="mov">Movimenti</button><button data-page="fatt">Fatture</button><button data-page="scad">Scadenze</button><button data-page="backup">Dati e backup</button>
+</nav>
+<main>
+<section id="home" class="page active">
+<h2>Situazione generale</h2>
+<div class="grid">
+<div class="card metric"><small>Entrate registrate</small><strong class="green" id="totIn">€ 0,00</strong></div>
+<div class="card metric"><small>Uscite registrate</small><strong class="red" id="totOut">€ 0,00</strong></div>
+<div class="card metric"><small>Saldo netto</small><strong id="net">€ 0,00</strong></div>
+<div class="card metric"><small>Scadenze aperte</small><strong id="openDue">0</strong></div>
+</div>
+<div class="card"><h3>Ultimi movimenti</h3><div id="recent" class="empty">Ancora nessun movimento. Aggiungine uno dalla sezione Movimenti.</div></div>
+<div class="notice">I dati inseriti vengono salvati nella memoria del browser di questo iPhone. Non vengono inviati a ChatGPT né a un server. Se cancelli i dati di Safari o cambi dispositivo, potresti perderli: crea regolarmente un backup.</div>
+</section>
+<section id="mov" class="page">
+<h2>Movimenti</h2>
+<div class="card"><h3>Registra un movimento</h3>
+<div class="row"><div><label>Data</label><input id="mdate" type="date"></div><div><label>Importo (€)</label><input id="mamount" type="number" step="0.01" placeholder="0,00"></div></div>
+<label>Descrizione</label><input id="mdesc" placeholder="Es. Carburante, incasso cliente…">
+<div class="row"><div><label>Tipo</label><select id="mtype"><option value="out">Uscita</option><option value="in">Entrata</option></select></div><div><label>Ambito</label><select id="mscope"><option>Autonoleggio Longhin</option><option>Personale</option></select></div></div>
+<div class="row"><div><label>Categoria</label><select id="mcat"><option>Carburante</option><option>Manutenzione auto</option><option>Assicurazioni</option><option>Pedaggi e parcheggi</option><option>Commissioni</option><option>Incassi clienti</option><option>Spesa alimentare</option><option>Casa e utenze</option><option>Trasporti</option><option>Altro</option></select></div><div><label>Conto</label><select id="maccount"><option>Intesa Sanpaolo</option><option>Contanti</option><option>Altro</option></select></div></div>
+<button class="primary" id="addMove">Salva movimento</button></div>
+<div class="card"><h3>Elenco movimenti</h3><label>Filtra per ambito</label><select id="filterScope"><option value="">Tutti</option><option>Autonoleggio Longhin</option><option>Personale</option></select><div id="moves"></div></div>
+<div class="card"><h3>Importa da CSV</h3><p class="sub">Puoi importare un file CSV esportato dalla banca. Gli screenshot non vengono ancora letti automaticamente in questa versione.</p><input type="file" id="csvfile" accept=".csv,text/csv"><button class="secondary" id="importCsv">Importa CSV</button></div>
+</section>
+<section id="fatt" class="page">
+<h2>Fatture</h2><div class="card"><h3>Registra fattura</h3>
+<div class="row"><div><label>Numero</label><input id="fnum" placeholder="Es. 12/2026"></div><div><label>Importo (€)</label><input id="famount" type="number" step="0.01" placeholder="0,00"></div></div>
+<label>Cliente / Fornitore</label><input id="fwho" placeholder="Nome">
+<div class="row"><div><label>Tipo</label><select id="ftype"><option>Emessa</option><option>Ricevuta</option></select></div><div><label>Stato</label><select id="fstatus"><option>Da pagare</option><option>Pagata</option><option>Incassata</option></select></div></div>
+<label>Data</label><input id="fdate" type="date"><button class="primary" id="addInvoice">Salva fattura</button></div>
+<div class="card"><h3>Archivio fatture</h3><div id="invoices" class="empty">Nessuna fattura registrata.</div></div>
+</section>
+<section id="scad" class="page">
+<h2>Scadenze</h2><div class="card"><h3>Aggiungi scadenza</h3>
+<label>Descrizione</label><input id="sdesc" placeholder="Es. Assicurazione, bollo…">
+<div class="row"><div><label>Data</label><input id="sdate" type="date"></div><div><label>Importo (€) facoltativo</label><input id="samount" type="number" step="0.01" placeholder="0,00"></div></div>
+<button class="primary" id="addDue">Salva scadenza</button></div>
+<div class="card"><h3>Scadenze da gestire</h3><div id="dues" class="empty">Nessuna scadenza registrata.</div></div>
+</section>
+<section id="backup" class="page">
+<h2>Dati e backup</h2><div class="card"><h3>Esporta una copia</h3><p class="sub">Scarica un file JSON con movimenti, fatture e scadenze. Conservalo in un luogo sicuro.</p><button class="primary" id="export">Esporta backup</button></div>
+<div class="card"><h3>Ripristina backup</h3><input type="file" id="restorefile" accept=".json,application/json"><button class="secondary" id="restore">Ripristina dati</button></div>
+<div class="card"><h3>Privacy e limiti della prova</h3><p class="sub">Questa versione non si collega direttamente a Intesa Sanpaolo, non invia dati online e non include ancora OCR automatico degli screenshot, notifiche push o sincronizzazione tra dispositivi. I dati restano nel browser locale. Per evitare perdite, esporta spesso il backup.</p></div>
+</section>
+</main><footer>Versione iniziale · dati salvati localmente sul dispositivo</footer>
+<script>
+const KEY='longhin_finance_v1';
+let db=JSON.parse(localStorage.getItem(KEY)||'{"moves":[],"invoices":[],"dues":[]}');
+const $=id=>document.getElementById(id);
+const euro=n=>new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'}).format(Number(n)||0);
+const today=()=>new Date().toISOString().slice(0,10);
+$('mdate').value=today();$('fdate').value=today();
+function save(){localStorage.setItem(KEY,JSON.stringify(db));render()}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button,.page').forEach(x=>x.classList.remove('active'));b.classList.add('active');$(b.dataset.page).classList.add('active')});
+$('addMove').onclick=()=>{let amount=Number($('mamount').value);if(!amount||!$('mdesc').value.trim())return alert('Inserisci descrizione e importo.');db.moves.push({id:Date.now(),date:$('mdate').value,amount,desc:$('mdesc').value.trim(),type:$('mtype').value,scope:$('mscope').value,cat:$('mcat').value,account:$('maccount').value});$('mamount').value='';$('mdesc').value='';save()};
+$('filterScope').onchange=renderMoves;
+function renderMoves(){let arr=[...db.moves].filter(x=>!$('filterScope').value||x.scope===$('filterScope').value).sort((a,b)=>b.date.localeCompare(a.date));$('moves').innerHTML=arr.length?arr.map(x=>`<div class="listitem"><div><b>${esc(x.desc)}</b><div class="sub">${esc(x.date)} · ${esc(x.scope)} · ${esc(x.cat)} · ${esc(x.account)}</div></div><div class="amount ${x.type==='in'?'green':'red'}">${x.type==='in'?'+':'−'}${euro(x.amount)}<br><button class="secondary" onclick="del('moves',${x.id})">Elimina</button></div></div>`).join(''):'<div class="empty">Nessun movimento.</div>'}
+window.del=(kind,id)=>{if(confirm('Eliminare questo elemento?')){db[kind]=db[kind].filter(x=>x.id!==id);save()}};
+$('addInvoice').onclick=()=>{if(!$('fwho').value.trim()||!Number($('famount').value))return alert('Inserisci soggetto e importo.');db.invoices.push({id:Date.now(),num:$('fnum').value,amount:Number($('famount').value),who:$('fwho').value.trim(),type:$('ftype').value,status:$('fstatus').value,date:$('fdate').value});$('fnum').value='';$('famount').value='';$('fwho').value='';save()};
+$('addDue').onclick=()=>{if(!$('sdesc').value.trim()||!$('sdate').value)return alert('Inserisci descrizione e data.');db.dues.push({id:Date.now(),desc:$('sdesc').value.trim(),date:$('sdate').value,amount:Number($('samount').value)||0,done:false});$('sdesc').value='';$('samount').value='';save()};
+function render(){let inc=db.moves.filter(x=>x.type==='in').reduce((a,x)=>a+x.amount,0),out=db.moves.filter(x=>x.type==='out').reduce((a,x)=>a+x.amount,0);$('totIn').textContent=euro(inc);$('totOut').textContent=euro(out);$('net').textContent=euro(inc-out);$('net').className=inc>=out?'green':'';$('openDue').textContent=db.dues.filter(x=>!x.done).length;
+let recent=[...db.moves].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);$('recent').innerHTML=recent.length?recent.map(x=>`<div class="listitem"><div><b>${esc(x.desc)}</b><div class="sub">${esc(x.date)} · ${esc(x.scope)}</div></div><div class="amount ${x.type==='in'?'green':'red'}">${x.type==='in'?'+':'−'}${euro(x.amount)}</div></div>`).join(''):'Ancora nessun movimento.';
+renderMoves();$('invoices').innerHTML=db.invoices.length?[...db.invoices].sort((a,b)=>b.date.localeCompare(a.date)).map(x=>`<div class="listitem"><div><b>${esc(x.num||'Fattura')} · ${esc(x.who)}</b><div class="sub">${esc(x.type)} · ${esc(x.date)} · ${esc(x.status)}</div></div><div class="amount">${euro(x.amount)}<br><button class="secondary" onclick="del('invoices',${x.id})">Elimina</button></div></div>`).join(''):'<div class="empty">Nessuna fattura registrata.</div>';
+$('dues').innerHTML=db.dues.length?[...db.dues].sort((a,b)=>a.date.localeCompare(b.date)).map(x=>`<div class="listitem"><div><b>${esc(x.desc)}</b><div class="sub">${esc(x.date)} ${x.amount?'· '+euro(x.amount):''} · ${x.done?'Completata':'Da fare'}</div></div><div><button class="secondary" onclick="toggleDue(${x.id})">${x.done?'Riapri':'Completa'}</button> <button class="secondary" onclick="del('dues',${x.id})">Elimina</button></div></div>`).join(''):'<div class="empty">Nessuna scadenza registrata.</div>'}
+window.toggleDue=id=>{let x=db.dues.find(x=>x.id===id);x.done=!x.done;save()};
+$('export').onclick=()=>{let a=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}));a.href=u;a.download='backup-gestionale-longhin.json';a.click();URL.revokeObjectURL(u)};
+$('restore').onclick=()=>{let f=$('restorefile').files[0];if(!f)return alert('Seleziona un file JSON.');let r=new FileReader();r.onload=()=>{try{let d=JSON.parse(r.result);if(!d.moves||!d.invoices||!d.dues)throw 0;if(confirm('Il ripristino sostituirà i dati attuali. Continuare?')){db=d;save();alert('Backup ripristinato.')}}catch(e){alert('File di backup non valido.')}};r.readAsText(f)};
+$('importCsv').onclick=()=>{let f=$('csvfile').files[0];if(!f)return alert('Seleziona un CSV.');let r=new FileReader();r.onload=()=>{let lines=r.result.split(/\r?\n/).filter(Boolean);let count=0;for(let i=1;i<lines.length;i++){let p=lines[i].split(/[;,]/).map(s=>s.trim().replace(/^"|"$/g,''));if(p.length<3)continue;let date=p[0],desc=p[1],raw=p[2].replace(/\./g,'').replace(',','.');let amount=Number(raw);if(!date||!desc||!Number.isFinite(amount)||!amount)continue;let exists=db.moves.some(x=>x.date===date&&x.desc===desc&&x.amount===Math.abs(amount));if(exists)continue;db.moves.push({id:Date.now()+i,date,desc,amount:Math.abs(amount),type:amount<0?'out':'in',scope:'Autonoleggio Longhin',cat:'Altro',account:'Intesa Sanpaolo'});count++}save();alert('Importati '+count+' movimenti. Controlla che colonne e segno degli importi siano corretti.')};r.readAsText(f,'utf-8')};
+render();
+if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(()=>{})); }
+</script></body></html>

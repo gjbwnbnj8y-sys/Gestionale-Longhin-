@@ -1,0 +1,26 @@
+LONGHIN - GESTIONE FINANZE (prima versione PWA)
+
+CONTENUTO
+- index.html: applicazione
+- manifest.webmanifest: configurazione installazione
+- sw.js: cache offline dopo il primo accesso
+- icon.svg: icona
+
+IMPORTANTE
+Questa cartella e' un pacchetto pronto per essere pubblicato su un hosting statico HTTPS.
+Non basta aprire index.html da File per installare una PWA su iPhone.
+Dopo la pubblicazione su HTTPS, aprire l'indirizzo con Safari > Condividi > Aggiungi alla schermata Home.
+
+PRIVACY
+I movimenti e le fatture vengono salvati nel localStorage del browser sul dispositivo.
+Il pacchetto non contiene collegamenti bancari e non invia i dati a un server.
+Il codice puo' essere ospitato separatamente dai dati finanziari.
+
+LIMITI ATTUALI
+- Nessun OCR degli screenshot bancari.
+- Nessun collegamento diretto a Intesa Sanpaolo.
+- Import CSV semplice: va adattato e verificato sul file esportato dalla banca.
+- Nessuna notifica push.
+- Esportare periodicamente il backup JSON dalla sezione Dati e backup.
+
+Per installazione PWA serve hosting HTTPS. Questo pacchetto non e' ancora pubblicato online.
