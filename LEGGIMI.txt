@@ -27,8 +27,10 @@ I dati continuano a essere salvati nel localStorage dello stesso browser/origine
 Face ID: WebAuthn richiede HTTPS e supporto iOS. Il browser può consentire il codice del dispositivo come alternativa. Non equivale alla cifratura dei dati o alla protezione di un'app bancaria nativa.
 
 
-VERSIONE 7
+VERSIONE 8
 - Cache aggiornata per forzare il caricamento dei file nuovi.
 - OCR più prudente: ignora gli importi fusi con testo descrittivo e accetta importi nella colonna destra solo quando la riga è prevalentemente numerica.
 - Le descrizioni su due righe vengono unite se sono vicine all’importo.
 - Nessun movimento viene salvato senza conferma manuale.
+
+VERSIONE 10: aggiunta importazione fatture da immagini e PDF. Il sistema esegue OCR sul dispositivo; i campi estratti sono una bozza e devono essere verificati manualmente prima del salvataggio. Per PDF scansionati legge la prima pagina. Al primo uso scarica Tesseract/PDF.js da CDN.

@@ -30,6 +30,12 @@ button.secondary{background:#e2e8f0;color:#0f172a;border:0;border-radius:9px;pad
 .notice{font-size:13px;color:#475569;background:#eff6ff;border-radius:10px;padding:12px;line-height:1.45}
 footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
 @media(min-width:650px){.grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+
+.invoice-status{display:inline-block;padding:5px 9px;border-radius:999px;font-size:12px;font-weight:800;margin:5px 0}
+.invoice-status.unpaid{background:#fee2e2;color:#991b1b}
+.invoice-status.paid{background:#dcfce7;color:#166534}
+.invoice-status.pending{background:#ffedd5;color:#9a3412}
+.invoice-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px}
 </style></head>
 <body>
 
@@ -43,7 +49,7 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
  </div>
 </div>
 
-<header><div class="brand"><img src="icon-192.png" alt="Logo G Longhin"><div><h1>Longhin · Gestione finanze</h1><p>Archivio locale sul dispositivo · versione 7 · importazione verificata</p></div></div></header>
+<header><div class="brand"><img src="icon-192.png" alt="Logo G Longhin"><div><h1>Longhin · Gestione finanze</h1><p>Archivio locale sul dispositivo · versione 10 · importazione fatture da file</p></div></div></header>
 <nav id="tabs">
 <button class="active" data-page="home">Riepilogo</button><button data-page="mov">Movimenti</button><button data-page="fatt">Fatture</button><button data-page="scad">Scadenze</button><button data-page="backup">Dati e backup</button>
 </nav>
@@ -77,12 +83,23 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
 <div class="card"><h3>Importa da CSV</h3><p class="sub">Puoi anche importare un file CSV esportato dalla banca.</p><input type="file" id="csvfile" accept=".csv,text/csv"><button class="secondary" id="importCsv">Importa CSV</button></div>
 </section>
 <section id="fatt" class="page">
-<h2>Fatture</h2><div class="card"><h3>Registra fattura</h3>
+<h2>Fatture</h2>
+<div class="card"><h3>Carica una fattura</h3>
+<p class="sub">Seleziona una fattura PDF o un'immagine. Il gestionale prova a leggere i dati sul dispositivo e prepara una bozza modificabile: controlla sempre i valori prima di salvarla.</p>
+<label>Seleziona file fattura (PDF, JPG, PNG)</label><input id="invoiceFile" type="file" accept="application/pdf,image/*">
+<button class="primary" id="readInvoice">Leggi fattura</button><p class="sub" id="invoiceOcrStatus">Nessun file selezionato.</p>
+<div id="invoiceOcrReview" hidden><div class="sub">Controlla i dati riconosciuti e correggili se necessario.</div><div class="row"><div><label>Numero fattura</label><input id="ifnum"></div><div><label>Data fattura</label><input id="ifdate" type="date"></div></div>
+<label>Cliente / Fornitore</label><input id="ifwho">
+<div class="row"><div><label>Tipo documento</label><select id="iftype"><option>Emessa</option><option>Ricevuta</option></select></div><div><label>Totale fattura (€)</label><input id="ifamount" type="number" step="0.01"></div></div>
+<div class="row"><div><label>Imponibile (€)</label><input id="ifbase" type="number" step="0.01"></div><div><label>IVA (€)</label><input id="ifvat" type="number" step="0.01"></div></div>
+<label>Testo letto (facoltativo, modificabile)</label><textarea id="invoiceOcrText" rows="5"></textarea>
+<button class="primary" id="saveScannedInvoice">Conferma e inserisci fattura</button></div></div>
+<div class="card"><h3>Registra fattura manualmente</h3>
 <div class="row"><div><label>Numero</label><input id="fnum" placeholder="Es. 12/2026"></div><div><label>Importo (€)</label><input id="famount" type="number" step="0.01" placeholder="0,00"></div></div>
 <label>Cliente / Fornitore</label><input id="fwho" placeholder="Nome">
-<div class="row"><div><label>Tipo</label><select id="ftype"><option>Emessa</option><option>Ricevuta</option></select></div><div><label>Stato</label><select id="fstatus"><option>Da pagare</option><option>Pagata</option><option>Incassata</option></select></div></div>
+<div class="row"><div><label>Tipo</label><select id="ftype"><option>Emessa</option><option>Ricevuta</option></select></div><div><label>Stato</label><select id="fstatus"><option>Da incassare</option><option>Incassata</option></select></div></div>
 <label>Data</label><input id="fdate" type="date"><button class="primary" id="addInvoice">Salva fattura</button></div>
-<div class="card"><h3>Archivio fatture</h3><div id="invoices" class="empty">Nessuna fattura registrata.</div></div>
+<div class="card"><p class="sub">Le fatture in rosso sono ancora da pagare/incassare; quelle in verde sono saldate. Quando cambi lo stato, puoi creare il movimento collegato per aggiornare il riepilogo senza duplicare un movimento già registrato.</p><h3>Archivio fatture</h3><div id="invoices" class="empty">Nessuna fattura registrata.</div></div>
 </section>
 <section id="scad" class="page">
 <h2>Scadenze</h2><div class="card"><h3>Aggiungi scadenza</h3>
@@ -111,11 +128,85 @@ $('addMove').onclick=()=>{let amount=Number($('mamount').value);if(!amount||!$('
 $('filterScope').onchange=renderMoves;
 function renderMoves(){let arr=[...db.moves].filter(x=>!$('filterScope').value||x.scope===$('filterScope').value).sort((a,b)=>b.date.localeCompare(a.date));$('moves').innerHTML=arr.length?arr.map(x=>`<div class="listitem"><div><b>${esc(x.desc)}</b><div class="sub">${esc(x.date)} · ${esc(x.scope)} · ${esc(x.cat)} · ${esc(x.account)}</div></div><div class="amount ${x.type==='in'?'green':'red'}">${x.type==='in'?'+':'−'}${euro(x.amount)}<br><button class="secondary" onclick="del('moves',${x.id})">Elimina</button></div></div>`).join(''):'<div class="empty">Nessun movimento.</div>'}
 window.del=(kind,id)=>{if(confirm('Eliminare questo elemento?')){db[kind]=db[kind].filter(x=>x.id!==id);save()}};
+function syncInvoiceStatusOptions(){const emessa=$('ftype').value==='Emessa';const current=$('fstatus').value;$('fstatus').innerHTML=emessa?'<option>Da incassare</option><option>Incassata</option>':'<option>Da pagare</option><option>Pagata</option>';$('fstatus').value=(emessa?['Da incassare','Incassata']:['Da pagare','Pagata']).includes(current)?current:(emessa?'Da incassare':'Da pagare')}
+$('ftype').onchange=syncInvoiceStatusOptions;syncInvoiceStatusOptions();
 $('addInvoice').onclick=()=>{if(!$('fwho').value.trim()||!Number($('famount').value))return alert('Inserisci soggetto e importo.');db.invoices.push({id:Date.now(),num:$('fnum').value,amount:Number($('famount').value),who:$('fwho').value.trim(),type:$('ftype').value,status:$('fstatus').value,date:$('fdate').value});$('fnum').value='';$('famount').value='';$('fwho').value='';save()};
+// Lettura locale fatture: immagini con Tesseract; PDF con PDF.js + Tesseract sulla prima pagina.
+function parseInvoiceText(txt){
+ const clean=txt.replace(/\u00a0/g,' ').replace(/\s+/g,' ');
+ const dateM=clean.match(/(?:data\s*(?:fattura|documento)?\s*[:n.]?\s*)?(\d{1,2})[\/.-](\d{1,2})[\/.-](20\d{2})/i);
+ const date=dateM?`${dateM[3]}-${dateM[2].padStart(2,'0')}-${dateM[1].padStart(2,'0')}`:today();
+ const numM=clean.match(/(?:fattura\s*(?:n(?:umero)?\.?|#)?|numero\s*documento)\s*[:n.]?\s*([A-Z0-9\/-]{1,24})/i);
+ const money=clean.match(/(?:totale\s*(?:documento|fattura|da\s*pagare|a\s*pagare)?|importo\s*totale|totale\s*complessivo)\s*[:€ ]{0,8}([\d.]+,\d{2})/i);
+ const amounts=[...clean.matchAll(/(?:€\s*)?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})\s*€?/g)].map(m=>Number(m[1].replace(/\./g,'').replace(',','.'))).filter(n=>n>0);
+ const total=money?Number(money[1].replace(/\./g,'').replace(',','.')):(amounts.length?Math.max(...amounts):0);
+ const nameM=clean.match(/(?:cliente|destinatario|cedente\s*prestatore|fornitore|intestatario)\s*[:\-]?\s*([A-ZÀ-Ü][A-ZÀ-Üa-zà-ü0-9 '&.-]{3,55})/i);
+ return {num:numM?numM[1]:'',date,who:nameM?nameM[1].trim():'',amount:total};
+}
+$('readInvoice').onclick=async()=>{
+ const f=$('invoiceFile').files[0];if(!f)return alert('Seleziona prima una fattura.');
+ $('readInvoice').disabled=true;$('invoiceOcrStatus').textContent='Lettura del documento sul dispositivo…';
+ try{
+  if(!window.Tesseract){await new Promise((ok,no)=>{let sc=document.createElement('script');sc.src=OCR_CDN;sc.onload=ok;sc.onerror=no;document.head.appendChild(sc)})}
+  let image;
+  if(f.type==='application/pdf'||f.name.toLowerCase().endsWith('.pdf')){
+   if(!window.pdfjsLib){await new Promise((ok,no)=>{let sc=document.createElement('script');sc.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';sc.onload=ok;sc.onerror=no;document.head.appendChild(sc)})}
+   pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+   const pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;const page=await pdf.getPage(1);const vp=page.getViewport({scale:2});const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;await page.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;image=c;
+  }else{image=f;}
+  const result=await Tesseract.recognize(image,'ita',{logger:m=>{if(m.status==='recognizing text')$('invoiceOcrStatus').textContent='Lettura OCR: '+Math.round((m.progress||0)*100)+'%'}});
+  const txt=result.data.text||'';const d=parseInvoiceText(txt);
+  $('ifnum').value=d.num;$('ifdate').value=d.date;$('ifwho').value=d.who;$('ifamount').value=d.amount||'';$('ifbase').value='';$('ifvat').value='';$('invoiceOcrText').value=txt;
+  $('invoiceOcrReview').hidden=false;$('invoiceOcrStatus').textContent='Lettura completata. Verifica e correggi i campi prima di confermare.';
+ }catch(e){console.error(e);$('invoiceOcrStatus').textContent='Non sono riuscito a leggere il file. Puoi inserire la fattura manualmente.';alert('Lettura non riuscita. Prova con un PDF testuale o una scansione più nitida.')}
+ finally{$('readInvoice').disabled=false}
+};
+$('saveScannedInvoice').onclick=()=>{
+ const amount=Number($('ifamount').value);if(!amount||!$('ifwho').value.trim())return alert('Controlla almeno cliente/fornitore e totale fattura.');
+ const type=$('iftype').value;const status=type==='Emessa'?'Da incassare':'Da pagare';
+ db.invoices.push({id:Date.now(),num:$('ifnum').value.trim(),amount,base:Number($('ifbase').value)||null,vat:Number($('ifvat').value)||null,who:$('ifwho').value.trim(),type,status,date:$('ifdate').value||today(),sourceFile:$('invoiceFile').files[0]?.name||'',ocrText:$('invoiceOcrText').value});
+ $('invoiceOcrReview').hidden=true;$('invoiceFile').value='';$('invoiceOcrStatus').textContent='Fattura inserita come non pagata/non incassata. Puoi cambiarne lo stato dall’archivio.';save();
+};
+
+window.setInvoiceStatus=id=>{
+ const x=db.invoices.find(x=>x.id===id);if(!x)return;
+ const sel=$('invstatus-'+id);if(!sel)return;
+ const next=sel.value, wasPaid=(x.type==='Emessa'?x.status==='Incassata':x.status==='Pagata'), willPaid=(x.type==='Emessa'?next==='Incassata':next==='Pagata');
+ if(next===x.status)return;
+ if(willPaid&&!wasPaid){
+   const date=prompt('Data effettiva di '+(x.type==='Emessa'?'incasso':'pagamento')+' (AAAA-MM-GG):',today());
+   if(date===null){sel.value=x.status;return;}
+   if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)){alert('Data non valida.');sel.value=x.status;return;}
+   const kind=x.type==='Emessa'?'in':'out';
+   const duplicate=db.moves.some(m=>m.type===kind&&Math.abs(Number(m.amount)-Number(x.amount))<0.005&&m.date===date);
+   if(duplicate){
+     if(!confirm('Esiste già un movimento dello stesso importo e tipo in questa data. Vuoi evitare un doppio conteggio e segnare solo la fattura come pagata/incassata?')){sel.value=x.status;return;}
+     x.summaryLinked=false;
+   } else {
+     if(!confirm('Vuoi aggiungere automaticamente anche il movimento al riepilogo? Se hai già registrato questo incasso/pagamento nei Movimenti, scegli Annulla e verifica prima.')){
+       sel.value=x.status;return;
+     }
+     db.moves.push({id:Date.now(),date,desc:(x.type==='Emessa'?'Incasso fattura ':'Pagamento fattura ')+(x.num||x.who),amount:Number(x.amount),type:kind,scope:x.scope||'Autonoleggio Longhin',cat:x.type==='Emessa'?'Incassi clienti':'Altro',account:'Fattura',invoiceId:x.id});
+     x.summaryLinked=true;
+   }
+   x.paidDate=date;
+ } else if(wasPaid&&!willPaid){
+   if(x.summaryLinked){
+     if(confirm('Vuoi rimuovere anche il movimento collegato dal riepilogo?')) db.moves=db.moves.filter(m=>m.invoiceId!==x.id && !(m.account==='Fattura'&&m.desc.endsWith(x.num||x.who)&&m.date===x.paidDate&&Math.abs(Number(m.amount)-Number(x.amount))<0.005));
+   }
+   x.summaryLinked=false;x.paidDate='';
+ }
+ x.status=next;save();
+};
 $('addDue').onclick=()=>{if(!$('sdesc').value.trim()||!$('sdate').value)return alert('Inserisci descrizione e data.');db.dues.push({id:Date.now(),desc:$('sdesc').value.trim(),date:$('sdate').value,amount:Number($('samount').value)||0,done:false});$('sdesc').value='';$('samount').value='';save()};
 function render(){let inc=db.moves.filter(x=>x.type==='in').reduce((a,x)=>a+x.amount,0),out=db.moves.filter(x=>x.type==='out').reduce((a,x)=>a+x.amount,0);$('totIn').textContent=euro(inc);$('totOut').textContent=euro(out);$('net').textContent=euro(inc-out);$('net').className=inc>=out?'green':'';$('openDue').textContent=db.dues.filter(x=>!x.done).length;
 let recent=[...db.moves].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);$('recent').innerHTML=recent.length?recent.map(x=>`<div class="listitem"><div><b>${esc(x.desc)}</b><div class="sub">${esc(x.date)} · ${esc(x.scope)}</div></div><div class="amount ${x.type==='in'?'green':'red'}">${x.type==='in'?'+':'−'}${euro(x.amount)}</div></div>`).join(''):'Ancora nessun movimento.';
-renderMoves();$('invoices').innerHTML=db.invoices.length?[...db.invoices].sort((a,b)=>b.date.localeCompare(a.date)).map(x=>`<div class="listitem"><div><b>${esc(x.num||'Fattura')} · ${esc(x.who)}</b><div class="sub">${esc(x.type)} · ${esc(x.date)} · ${esc(x.status)}</div></div><div class="amount">${euro(x.amount)}<br><button class="secondary" onclick="del('invoices',${x.id})">Elimina</button></div></div>`).join(''):'<div class="empty">Nessuna fattura registrata.</div>';
+renderMoves();$('invoices').innerHTML=db.invoices.length?[...db.invoices].sort((a,b)=>b.date.localeCompare(a.date)).map(x=>{
+ const opts=x.type==='Emessa'?['Da incassare','Incassata']:['Da pagare','Pagata'];
+ if(!opts.includes(x.status))opts.unshift(x.status);
+ const paid=x.type==='Emessa'?x.status==='Incassata':x.status==='Pagata';
+ const badge=paid?'<span class="invoice-status paid">PAGATA / INCASSATA</span>':'<span class="invoice-status unpaid">DA PAGARE / DA INCASSARE</span>';
+ return `<div class="listitem"><div style="flex:1;min-width:0"><b>${esc(x.num||'Fattura')} · ${esc(x.who)}</b><div class="sub">${esc(x.type)} · ${esc(x.date)}</div>${badge}<label for="invstatus-${x.id}">Stato fattura</label><select id="invstatus-${x.id}">${opts.map(v=>`<option ${x.status===v?'selected':''}>${esc(v)}</option>`).join('')}</select><div class="sub">${paid?(x.paidDate?'Data registrata: '+esc(x.paidDate):'Stato pagato'):'In attesa di pagamento/incasso'}</div><button class="secondary" style="margin-top:7px" onclick="setInvoiceStatus(${x.id})">Aggiorna stato e riepilogo</button></div><div class="amount">${euro(x.amount)}<br><button class="secondary" onclick="del('invoices',${x.id})">Elimina</button></div></div>`}).join(''):'<div class="empty">Nessuna fattura registrata.</div>'
 $('dues').innerHTML=db.dues.length?[...db.dues].sort((a,b)=>a.date.localeCompare(b.date)).map(x=>`<div class="listitem"><div><b>${esc(x.desc)}</b><div class="sub">${esc(x.date)} ${x.amount?'· '+euro(x.amount):''} · ${x.done?'Completata':'Da fare'}</div></div><div><button class="secondary" onclick="toggleDue(${x.id})">${x.done?'Riapri':'Completa'}</button> <button class="secondary" onclick="del('dues',${x.id})">Elimina</button></div></div>`).join(''):'<div class="empty">Nessuna scadenza registrata.</div>'}
 window.toggleDue=id=>{let x=db.dues.find(x=>x.id===id);x.done=!x.done;save()};
 $('export').onclick=()=>{let a=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}));a.href=u;a.download='backup-gestionale-longhin.json';a.click();URL.revokeObjectURL(u)};
