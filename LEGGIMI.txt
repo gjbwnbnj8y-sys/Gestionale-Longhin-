@@ -1,32 +1,27 @@
-LONGHIN - PACCHETTO COMPLETO AGGIORNATO
+LONGHIN FINANZE – PACCHETTO AGGIORNATO v5
 
-Carica nella cartella principale del repository GitHub questi file:
+CARICARE NELLA ROOT DEL REPOSITORY GITHUB (sovrascrivendo i file omonimi):
 - index.html
 - manifest.webmanifest
 - sw.js
 - icon.svg
+- icon-192.png
+- icon-512.png
+- apple-touch-icon.png
 
-Sovrascrivi i file omonimi già presenti. Non caricare lo ZIP nel repository.
+Non caricare lo ZIP nel repository e non creare una sottocartella.
 
-FUNZIONI
-- Movimenti personali e Autonoleggio Longhin
-- Fatture e scadenze
-- Backup JSON
-- Import CSV semplice
-- OCR sperimentale screenshot con Tesseract.js; il motore e il modello italiano vengono scaricati al primo utilizzo
-- Accesso biometrico WebAuthn con autenticatore del dispositivo e userVerification obbligatoria
+AGGIORNAMENTI
+- Nuovo logo: G bianca, sfondo verde e monete dorate.
+- Icona per schermata Home iPhone, favicon e icone PWA 192/512.
+- Cache aggiornata v5; al rilascio elimina la cache precedente e attiva il nuovo service worker.
+- OCR rielaborato: abbina gli importi alle descrizioni usando la vicinanza verticale, anche quando importo e descrizione sono su righe distinte.
+- Le righe con segno non riconosciuto sono proposte da verificare; l'utente deve confermare prima del salvataggio.
+- Deduplicazione dei movimenti proposti.
 
-BIOMETRIA
-Al primo avvio, tocca "Attiva Face ID" e completa la richiesta iOS.
-Nei successivi accessi, tocca "Sblocca con Face ID".
-Safari/iOS può offrire il codice del dispositivo come alternativa: il web standard non consente a una pagina di imporre esclusivamente Face ID e vietare ogni fallback.
-La protezione è un blocco di accesso client-side, non una cassaforte bancaria: i dati restano nel browser e non sono cifrati separatamente. Non archiviare credenziali bancarie o dati altamente sensibili.
+PRIVACY E LIMITI
+Lo screenshot viene elaborato nel browser; Tesseract.js e il modello italiano vengono scaricati da CDN al primo utilizzo. Il contenuto dello screenshot non viene caricato da questa app su un server. OCR resta sperimentale: controllare sempre tutte le proposte prima di confermare.
 
-IMPORTANTE
-- L'autenticazione WebAuthn richiede HTTPS e un browser iOS compatibile.
-- Il blocco protegge l'accesso ordinario all'interfaccia, ma non equivale alla sicurezza di un'app nativa bancaria.
-- Esporta regolarmente il backup.
-- OCR è sperimentale; verifica i movimenti prima di importarli.
+I dati continuano a essere salvati nel localStorage dello stesso browser/origine. Sostituire i file sul medesimo sito non cancella i dati; conservare comunque il backup JSON.
 
-
-AGGIORNAMENTO v4: OCR rielaborato per associare descrizioni e importi in base alla posizione delle righe nello screenshot. Gli importi senza segno o non associabili vengono esclusi; nessun movimento viene salvato senza conferma manuale. I dati locali esistenti vengono mantenuti se si sostituiscono i file sullo stesso sito e nello stesso browser.
+Face ID: WebAuthn richiede HTTPS e supporto iOS. Il browser può consentire il codice del dispositivo come alternativa. Non equivale alla cifratura dei dati o alla protezione di un'app bancaria nativa.

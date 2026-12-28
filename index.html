@@ -4,12 +4,15 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#172554">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Longhin Finanze">
 <title>Longhin – Gestione finanze</title>
 <style>
 :root{--navy:#172554;--blue:#2563eb;--bg:#f3f5f9;--card:#fff;--muted:#64748b;--line:#e2e8f0;--green:#15803d;--red:#b91c1c}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#0f172a;font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-header{background:var(--navy);color:white;padding:22px 18px 18px;position:sticky;top:0;z-index:5}header h1{font-size:21px;margin:0 0 4px}header p{margin:0;color:#cbd5e1;font-size:13px}
+header{background:var(--navy);color:white;padding:22px 18px 18px;position:sticky;top:0;z-index:5}header h1{font-size:21px;margin:0 0 4px}header p{margin:0;color:#cbd5e1;font-size:13px}.brand{display:flex;align-items:center;gap:12px}.brand img{width:46px;height:46px;border-radius:12px;object-fit:cover;flex:none}.brand h1{font-size:21px;margin:0 0 4px}
 nav{display:flex;gap:7px;overflow:auto;padding:10px;background:white;border-bottom:1px solid var(--line);position:sticky;top:72px;z-index:4}
 nav button{white-space:nowrap;border:0;border-radius:20px;padding:9px 13px;background:#eef2ff;color:#1e3a8a;font-weight:600}nav button.active{background:var(--navy);color:white}
 main{max-width:900px;margin:auto;padding:15px}.page{display:none}.page.active{display:block}
@@ -40,7 +43,7 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
  </div>
 </div>
 
-<header><h1>Longhin · Gestione finanze</h1><p>Archivio locale sul dispositivo · versione di prova</p></header>
+<header><div class="brand"><img src="icon-192.png" alt="Logo G Longhin"><div><h1>Longhin · Gestione finanze</h1><p>Archivio locale sul dispositivo · versione aggiornata</p></div></div></header>
 <nav id="tabs">
 <button class="active" data-page="home">Riepilogo</button><button data-page="mov">Movimenti</button><button data-page="fatt">Fatture</button><button data-page="scad">Scadenze</button><button data-page="backup">Dati e backup</button>
 </nav>
@@ -93,7 +96,7 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
 <div class="card"><h3>Ripristina backup</h3><input type="file" id="restorefile" accept=".json,application/json"><button class="secondary" id="restore">Ripristina dati</button></div>
 <div class="card"><h3>Privacy e limiti della prova</h3><p class="sub">Questa versione non si collega direttamente a Intesa Sanpaolo, non invia dati online e include una prima funzione OCR sperimentale per screenshot; il motore e il modello italiano vengono scaricati al primo uso. Non include notifiche push o sincronizzazione tra dispositivi. I dati restano nel browser locale. Per evitare perdite, esporta spesso il backup.</p></div>
 </section>
-</main><footer>Versione iniziale · dati salvati localmente sul dispositivo</footer>
+</main><footer>Longhin Finanze · dati salvati localmente sul dispositivo</footer>
 <script>
 const KEY='longhin_finance_v1';
 let db=JSON.parse(localStorage.getItem(KEY)||'{"moves":[],"invoices":[],"dues":[]}');
@@ -150,53 +153,65 @@ function suggestCategory(desc){
  return 'Altro';
 }
 function parseEuro(text){
- const t=text.replace(/\s/g,'').replace(/€/g,'');
- const m=t.match(/[+\-−]?\d[\d.]*,\d{2}/);
+ // Gestisce spazi, simbolo €, meno tipografico e separatori italiani.
+ const t=String(text).replace(/[€]/g,'').replace(/\s+/g,' ').trim();
+ const m=t.match(/([+\-−])?\s*((?:\d{1,3}(?:[.\s]\d{3})+|\d+),\d{2})/);
  if(!m)return null;
- const raw=m[0], sign=raw.startsWith('-')||raw.startsWith('−')?-1:raw.startsWith('+')?1:0;
- const n=Number(raw.replace(/[+\-−]/g,'').replace(/\./g,'').replace(',','.'));
+ const raw=(m[1]||'')+m[2];
+ const sign=m[1]==='-'||m[1]==='−'?-1:m[1]==='+'?1:0;
+ const n=Number(m[2].replace(/[.\s]/g,'').replace(',','.'));
  if(!Number.isFinite(n)||n<=0)return null;
  return {amount:n,sign,raw};
 }
-function isMetaLine(t){return /^(carta\b|conto\b|xme\b|wallet\b|non contabilizzato\b|disponibile\b|saldo\b)/i.test(t)||/^\*{2,}/.test(t);}
+function isMetaLine(t){return /^(carta\b|conto\b|xme\b|wallet\b|non contabilizzato\b|disponibile\b|saldo\b|oggi\b)/i.test(t)||/^\*{2,}/.test(t)||/^(\d{1,2}[./-]\d{1,2}[./-]\d{4})$/.test(t);}
+function inferType(desc,sign){
+ if(sign)return sign<0?'out':'in';
+ const s=desc.toLowerCase();
+ if(/bonifico|accredito|incasso|rimborso|stipendio/.test(s))return 'in';
+ if(/prelievo|superstore|drop.?pos|addebito|pagamento|carta|commissione/.test(s))return 'out';
+ return '';
+}
 function parseOcrLayout(lines,width,height){
- const valid=lines.filter(l=>Number.isFinite(l.bbox.x0)&&Number.isFinite(l.bbox.y0));
- if(!valid.length||!width){$('ocrCandidates').innerHTML='<p class="empty">Non riesco ad associare con sicurezza le righe e gli importi. Non ho importato nulla. Puoi controllare il testo OCR qui sopra.</p>';return;}
+ const valid=lines.filter(l=>l.bbox&&Number.isFinite(l.bbox.x0)&&Number.isFinite(l.bbox.y0));
+ if(!valid.length||!width){$('ocrCandidates').innerHTML='<p class="empty">Non riesco a leggere le coordinate del testo. Non ho importato nulla.</p>';return;}
  const sorted=[...valid].sort((a,b)=>a.bbox.y0-b.bbox.y0);
  const dateRe=/\b(\d{1,2})[./-](\d{1,2})[./-](\d{4})\b/;
  const groups=[];let current=null;
  for(const l of sorted){
   const dm=l.text.match(dateRe);
-  if(dm){current={date:`${dm[3]}-${dm[2].padStart(2,'0')}-${dm[1].padStart(2,'0')}`,start:l.bbox.y0,lines:[]};groups.push(current);continue;}
-  if(!current){if(!groups.length){current={date:today(),start:0,lines:[]};groups.push(current);} }
+  if(dm){current={date:`${dm[3]}-${dm[2].padStart(2,'0')}-${dm[1].padStart(2,'0')}`,lines:[]};groups.push(current);continue;}
+  if(!current){if(!groups.length){current={date:today(),lines:[]};groups.push(current);}}
   current.lines.push(l);
  }
  const candidates=[];
  for(const g of groups){
-  const left=g.lines.filter(l=>l.bbox.x0<width*.68&&!isMetaLine(l.text)&&/[A-Za-zÀ-ÿ]/.test(l.text)&&!/^oggi$/i.test(l.text));
-  const right=g.lines.filter(l=>l.bbox.x0>width*.48&&parseEuro(l.text));
-  if(!left.length||!right.length)continue;
-  // Prima riga descrittiva = intestazione movimento; righe successive ravvicinate possono completarla.
-  const title=[...left].sort((a,b)=>a.bbox.y0-b.bbox.y0)[0];
-  const ty=(title.bbox.y0+title.bbox.y1)/2;
-  const amountLine=[...right].sort((a,b)=>Math.abs((a.bbox.y0+a.bbox.y1)/2-ty)-Math.abs((b.bbox.y0+b.bbox.y1)/2-ty))[0];
-  const ay=(amountLine.bbox.y0+amountLine.bbox.y1)/2;
-  if(Math.abs(ay-ty)>Math.max(90,height*.035))continue;
-  const descLines=left.filter(l=>{const cy=(l.bbox.y0+l.bbox.y1)/2;return cy>=ty-8&&cy<=ty+Math.max(58,height*.025)}).sort((a,b)=>a.bbox.y0-b.bbox.y0);
-  let desc=descLines.map(l=>l.text).join(' ').replace(/\s+/g,' ').trim();
-  desc=desc.replace(/\s+(?:carta|conto)\s+\d.*$/i,'').trim();
-  const parsed=parseEuro(amountLine.text);
-  if(!desc||!parsed)continue;
-  // Il segno è obbligatorio: importi senza segno restano fuori per evitare entrate/uscite inventate.
-  if(parsed.sign===0)continue;
-  candidates.push({date:g.date,desc,amount:parsed.amount,type:parsed.sign<0?'out':'in',cat:suggestCategory(desc),confidence:Math.min(title.confidence||0,amountLine.confidence||0),source:amountLine.text});
+  const amountLines=g.lines.map(l=>({line:l,parsed:parseEuro(l.text)})).filter(x=>x.parsed && x.line.bbox.x0>width*.40);
+  const textLines=g.lines.filter(l=>l.bbox.x0<width*.72 && !parseEuro(l.text) && !isMetaLine(l.text) && /[A-Za-zÀ-ÿ]/.test(l.text));
+  for(const a of amountLines){
+   const ay=(a.line.bbox.y0+a.line.bbox.y1)/2;
+   const ranked=textLines.map(l=>({...l,cy:(l.bbox.y0+l.bbox.y1)/2,dist:Math.abs((l.bbox.y0+l.bbox.y1)/2-ay)})).sort((x,y)=>x.dist-y.dist);
+   const title=ranked[0];
+   if(!title||title.dist>Math.max(145,height*.065))continue;
+   // Aggiunge eventuale seconda riga della descrizione, ma esclude i dettagli carta/conto.
+   const descParts=[title.text];
+   const next=ranked.find(l=>l!==title && l.cy>title.cy && l.cy-title.cy<Math.max(70,height*.032) && l.dist<Math.max(120,height*.055));
+   if(next && !isMetaLine(next.text))descParts.push(next.text);
+   let desc=descParts.join(' ').replace(/\s+/g,' ').trim();
+   desc=desc.replace(/\s+(?:carta|conto|wallet|xme)\b.*$/i,'').trim();
+   if(!desc)continue;
+   const type=inferType(desc,a.parsed.sign);
+   const confidence=Math.min(Number(title.confidence)||0,Number(a.line.confidence)||0);
+   candidates.push({date:g.date,desc,amount:a.parsed.amount,type:type||'out',needsTypeReview:!a.parsed.sign&&!type,cat:suggestCategory(desc),confidence,source:a.line.text,signMissing:!a.parsed.sign});
+  }
  }
- const unique=[];for(const x of candidates){if(!unique.some(y=>y.date===x.date&&y.amount===x.amount&&y.type===x.type&&y.desc.toLowerCase()===x.desc.toLowerCase()))unique.push(x);}
+ // Evita doppioni OCR dello stesso importo/operazione mantenendo la lettura con descrizione più completa.
+ const unique=[];
+ for(const x of candidates){const idx=unique.findIndex(y=>y.date===x.date&&y.amount===x.amount&&y.type===x.type);if(idx<0)unique.push(x);else if(x.desc.length>unique[idx].desc.length)unique[idx]=x;}
  renderOcrCandidates(unique);
 }
 function renderOcrCandidates(found){
  if(!found.length){$('ocrCandidates').innerHTML='<p class="empty">Non ho trovato movimenti completi e sicuri. Non ho importato nulla: verifica il testo OCR o prova uno screenshot meno ritagliato e più nitido.</p>';return;}
- $('ocrCandidates').innerHTML='<h3>Proposte da verificare – non ancora salvate</h3><p class="sub">Sono mostrati solo importi con segno e descrizione associati sulla stessa riga. Controlla ogni voce prima di confermare.</p>'+found.map((x,i)=>`<div class="card"><label>Descrizione</label><input id="ocd${i}" value="${esc(x.desc)}"><div class="row"><div><label>Data</label><input id="oct${i}" type="date" value="${x.date}"></div><div><label>Importo (€)</label><input id="oca${i}" type="number" step="0.01" value="${x.amount}"></div></div><div class="row"><div><label>Tipo</label><select id="ocy${i}"><option value="out" ${x.type==='out'?'selected':''}>Uscita</option><option value="in" ${x.type==='in'?'selected':''}>Entrata</option></select></div><div><label>Categoria</label><select id="occ${i}">${['Carburante','Manutenzione auto','Assicurazioni','Pedaggi e parcheggi','Commissioni','Incassi clienti','Spesa alimentare','Casa e utenze','Trasporti','Altro'].map(c=>`<option ${c===x.cat?'selected':''}>${c}</option>`).join('')}</select></div></div><label>Ambito</label><select id="ocs${i}"><option>Autonoleggio Longhin</option><option>Personale</option></select><p class="sub">Testo importo letto: ${esc(x.source)}</p></div>`).join('')+`<button class="primary" id="confirmOcr">Conferma e importa ${found.length} movimenti</button>`;
+ $('ocrCandidates').innerHTML='<h3>Proposte da verificare – non ancora salvate</h3><p class="sub">Le descrizioni e gli importi vengono abbinati per vicinanza verticale, anche se sono su righe diverse. Controlla data, importo e tipo prima di confermare.</p>'+found.map((x,i)=>`<div class="card"><label>Descrizione</label><input id="ocd${i}" value="${esc(x.desc)}"><div class="row"><div><label>Data</label><input id="oct${i}" type="date" value="${x.date}"></div><div><label>Importo (€)</label><input id="oca${i}" type="number" step="0.01" value="${x.amount}"></div></div><div class="row"><div><label>Tipo</label><select id="ocy${i}"><option value="out" ${x.type==='out'?'selected':''}>Uscita</option><option value="in" ${x.type==='in'?'selected':''}>Entrata</option></select></div><div><label>Categoria</label><select id="occ${i}">${['Carburante','Manutenzione auto','Assicurazioni','Pedaggi e parcheggi','Commissioni','Incassi clienti','Spesa alimentare','Casa e utenze','Trasporti','Altro'].map(c=>`<option ${c===x.cat?'selected':''}>${c}</option>`).join('')}</select></div></div><label>Ambito</label><select id="ocs${i}"><option>Autonoleggio Longhin</option><option>Personale</option></select><p class="sub">Testo importo letto: ${esc(x.source)}${x.signMissing?" · Segno non letto: verifica entrata/uscita.":""}</p></div>`).join('')+`<button class="primary" id="confirmOcr">Conferma e importa ${found.length} movimenti</button>`;
  $('confirmOcr').onclick=()=>{let added=0;found.forEach((x,i)=>{const desc=$('ocd'+i).value.trim(),date=$('oct'+i).value,amount=Number($('oca'+i).value),type=$('ocy'+i).value;if(!desc||!date||!Number.isFinite(amount)||amount<=0)return;const duplicate=db.moves.some(m=>m.date===date&&m.desc.toLowerCase()===desc.toLowerCase()&&m.amount===amount&&m.type===type);if(duplicate)return;db.moves.push({id:Date.now()+i,date,desc,amount,type,scope:$('ocs'+i).value,cat:$('occ'+i).value,account:'Intesa Sanpaolo'});added++;});save();alert('Importati '+added+' movimenti. Controlla il riepilogo.');$('ocrCandidates').innerHTML='';};
 }
 $('parseOcr').onclick=()=>{if(lastOcrLines.length){getImageDimensions($('bankImage').files[0]).then(d=>parseOcrLayout(lastOcrLines,d.width,d.height));}else $('ocrCandidates').innerHTML='<p class="empty">Per estrarre i movimenti seleziona e leggi nuovamente lo screenshot.</p>';};
