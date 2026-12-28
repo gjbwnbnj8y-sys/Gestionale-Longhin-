@@ -107,7 +107,7 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
 <label>Descrizione</label><input id="sdesc" placeholder="Es. Assicurazione, bollo…">
 <div class="row"><div><label>Data</label><input id="sdate" type="date"></div><div><label>Importo (€) facoltativo</label><input id="samount" type="number" step="0.01" placeholder="0,00"></div></div>
 <button class="primary" id="addDue">Salva scadenza</button></div>
-<div class="card"><h3>Scadenze da gestire</h3><div id="dues" class="empty">Nessuna scadenza registrata.</div></div>
+<p class="sub">Per impostare gli avvisi nel Calendario Apple, tocca “Aggiungi al Calendario” su una scadenza e conferma l’importazione del file su iPhone. Gli avvisi sono impostati 7 giorni prima e alle 09:00 del giorno stesso.</p><div class="card"><h3>Scadenze da gestire</h3><div id="dues" class="empty">Nessuna scadenza registrata.</div></div>
 </section>
 <section id="backup" class="page">
 <h2>Dati e backup</h2><div class="card"><h3>Salva una copia su File</h3><p class="sub">Tocca il pulsante: su iPhone si apre il menu Condividi. Scegli “Salva su File” e poi iCloud Drive → Longhin Gestionale. Il backup contiene movimenti, fatture e scadenze.</p><button class="primary" id="export">Backup · Salva su File</button><p class="sub" id="backupStatus" aria-live="polite">Il backup viene creato solo quando premi il pulsante.</p></div>
@@ -231,8 +231,26 @@ renderMoves();$('invoices').innerHTML=db.invoices.length?[...db.invoices].sort((
  const paid=x.type==='Emessa'?x.status==='Incassata':x.status==='Pagata';
  const badge=paid?'<span class="invoice-status paid">PAGATA / INCASSATA</span>':'<span class="invoice-status unpaid">DA PAGARE / DA INCASSARE</span>';
  return `<div class="listitem"><div style="flex:1;min-width:0"><b>${esc(x.num||'Fattura')} · ${esc(x.who)}</b><div class="sub">${esc(x.type)} · ${esc(x.date)}</div>${badge}<label for="invstatus-${x.id}">Stato fattura</label><select id="invstatus-${x.id}">${opts.map(v=>`<option ${x.status===v?'selected':''}>${esc(v)}</option>`).join('')}</select><div class="sub">${paid?(x.paidDate?'Data registrata: '+esc(x.paidDate):'Stato pagato'):'In attesa di pagamento/incasso'}</div><button class="secondary" style="margin-top:7px" onclick="setInvoiceStatus(${x.id})">Aggiorna stato e riepilogo</button></div><div class="amount">${euro(x.amount)}<br><button class="secondary" onclick="del('invoices',${x.id})">Elimina</button></div></div>`}).join(''):'<div class="empty">Nessuna fattura registrata.</div>'
-$('dues').innerHTML=db.dues.length?[...db.dues].sort((a,b)=>a.date.localeCompare(b.date)).map(x=>`<div class="listitem"><div><b>${esc(x.desc)}</b><div class="sub">${esc(x.date)} ${x.amount?'· '+euro(x.amount):''} · ${x.done?'Completata':'Da fare'}</div></div><div><button class="secondary" onclick="toggleDue(${x.id})">${x.done?'Riapri':'Completa'}</button> <button class="secondary" onclick="del('dues',${x.id})">Elimina</button></div></div>`).join(''):'<div class="empty">Nessuna scadenza registrata.</div>'}
+$('dues').innerHTML=db.dues.length?[...db.dues].sort((a,b)=>a.date.localeCompare(b.date)).map(x=>`<div class="listitem"><div><b>${esc(x.desc)}</b><div class="sub">${esc(x.date)} ${x.amount?'· '+euro(x.amount):''} · ${x.done?'Completata':'Da fare'}</div></div><div><button class="secondary" onclick="addDueToCalendar(${x.id})">Aggiungi al Calendario</button><br><button class="secondary" onclick="toggleDue(${x.id})">${x.done?'Riapri':'Completa'}</button> <button class="secondary" onclick="del('dues',${x.id})">Elimina</button></div></div>`).join(''):'<div class="empty">Nessuna scadenza registrata.</div>'}
 window.toggleDue=id=>{let x=db.dues.find(x=>x.id===id);x.done=!x.done;save()};
+
+// Crea un file .ics locale da aprire in Calendario Apple. L'utente conferma l'importazione.
+function icsEscape(value){return String(value??'').replace(/\\/g,'\\\\').replace(/\r?\n/g,'\\n').replace(/,/g,'\\,').replace(/;/g,'\\;')}
+window.addDueToCalendar=id=>{
+ const x=db.dues.find(d=>d.id===id);if(!x)return;
+ if(!x.date||!/^\d{4}-\d{2}-\d{2}$/.test(x.date))return alert('La data della scadenza non è valida.');
+ const compact=x.date.replace(/-/g,'');
+ const start=compact+'T090000',end=compact+'T093000';
+ const title='Scadenza: '+x.desc;
+ const description='Scadenza gestionale Longhin'+(x.amount?'\\nImporto: '+euro(x.amount):'');
+ const uid=(globalThis.crypto?.randomUUID?.()||('longhin-'+Date.now()+'-'+Math.random().toString(16).slice(2)))+'@longhin-gestionale';
+ const stamp=new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'');
+ const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Longhin Gestionale//Scadenze//IT','CALSCALE:GREGORIAN','METHOD:PUBLISH','BEGIN:VEVENT','UID:'+uid,'DTSTAMP:'+stamp,'DTSTART:'+start,'DTEND:'+end,'SUMMARY:'+icsEscape(title),'DESCRIPTION:'+icsEscape(description),'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEscape(title+' - tra 7 giorni'),'TRIGGER:-P7D','END:VALARM','BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEscape(title+' - oggi'),'TRIGGER:PT0M','END:VALARM','END:VEVENT','END:VCALENDAR'];
+ const blob=new Blob([lines.join('\r\n')+'\r\n'],{type:'text/calendar;charset=utf-8'});
+ const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='scadenza-longhin-'+compact+'.ics';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+ alert('File calendario creato. Aprilo da File su iPhone e scegli Aggiungi per inserirlo in Calendario.');
+};
+
 $('export').onclick=()=>{
  const payload=JSON.stringify(db,null,2);
  const file=new File([payload],'backup-gestionale-longhin.json',{type:'application/json',lastModified:Date.now()});
