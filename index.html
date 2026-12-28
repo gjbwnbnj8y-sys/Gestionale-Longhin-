@@ -49,7 +49,7 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
  </div>
 </div>
 
-<header><div class="brand"><img src="icon-192.png" alt="Logo G Longhin"><div><h1>Longhin · Gestione finanze</h1><p>Archivio locale sul dispositivo · versione 10 · importazione fatture da file</p></div></div></header>
+<header><div class="brand"><img src="icon-192.png" alt="Logo G Longhin"><div><h1>Longhin · Gestione finanze</h1><p>Archivio locale sul dispositivo · versione 12 · fatture e riepilogo aggiornati</p></div></div></header>
 <nav id="tabs">
 <button class="active" data-page="home">Riepilogo</button><button data-page="mov">Movimenti</button><button data-page="fatt">Fatture</button><button data-page="scad">Scadenze</button><button data-page="backup">Dati e backup</button>
 </nav>
@@ -60,6 +60,7 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
 <div class="card metric"><small>Entrate registrate</small><strong class="green" id="totIn">€ 0,00</strong></div>
 <div class="card metric"><small>Uscite registrate</small><strong class="red" id="totOut">€ 0,00</strong></div>
 <div class="card metric"><small>Saldo netto</small><strong id="net">€ 0,00</strong></div>
+<div class="card metric"><small>Da incassare</small><strong class="red" id="toCollect">€ 0,00</strong></div>
 <div class="card metric"><small>Scadenze aperte</small><strong id="openDue">0</strong></div>
 </div>
 <div class="card"><h3>Ultimi movimenti</h3><div id="recent" class="empty">Ancora nessun movimento. Aggiungine uno dalla sezione Movimenti.</div></div>
@@ -198,7 +199,8 @@ window.setInvoiceStatus=id=>{
  if(willPaid&&!wasPaid){
    const date=prompt('Data effettiva di '+(x.type==='Emessa'?'incasso':'pagamento')+' (AAAA-MM-GG):',today());
    if(date===null){sel.value=x.status;return;}
-   if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(date)){alert('Data non valida.');sel.value=x.status;return;}
+   const parsedDate=/^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(date+'T12:00:00') : null;
+   if(!parsedDate || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0,10)!==date){alert('Data non valida. Inserisci la data nel formato AAAA-MM-GG.');sel.value=x.status;return;}
    const kind=x.type==='Emessa'?'in':'out';
    const duplicate=db.moves.some(m=>m.type===kind&&Math.abs(Number(m.amount)-Number(x.amount))<0.005&&m.date===date);
    if(duplicate){
@@ -221,7 +223,7 @@ window.setInvoiceStatus=id=>{
  x.status=next;save();
 };
 $('addDue').onclick=()=>{if(!$('sdesc').value.trim()||!$('sdate').value)return alert('Inserisci descrizione e data.');db.dues.push({id:Date.now(),desc:$('sdesc').value.trim(),date:$('sdate').value,amount:Number($('samount').value)||0,done:false});$('sdesc').value='';$('samount').value='';save()};
-function render(){let inc=db.moves.filter(x=>x.type==='in').reduce((a,x)=>a+x.amount,0),out=db.moves.filter(x=>x.type==='out').reduce((a,x)=>a+x.amount,0);$('totIn').textContent=euro(inc);$('totOut').textContent=euro(out);$('net').textContent=euro(inc-out);$('net').className=inc>=out?'green':'';$('openDue').textContent=db.dues.filter(x=>!x.done).length;
+function render(){let inc=db.moves.filter(x=>x.type==='in').reduce((a,x)=>a+x.amount,0),out=db.moves.filter(x=>x.type==='out').reduce((a,x)=>a+x.amount,0);$('totIn').textContent=euro(inc);$('totOut').textContent=euro(out);$('net').textContent=euro(inc-out);$('net').className=inc>=out?'green':'';$('toCollect').textContent=euro(db.invoices.filter(x=>x.type==='Emessa'&&x.status!=='Incassata').reduce((a,x)=>a+Number(x.amount||0),0));$('openDue').textContent=db.dues.filter(x=>!x.done).length;
 let recent=[...db.moves].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);$('recent').innerHTML=recent.length?recent.map(x=>`<div class="listitem"><div><b>${esc(x.desc)}</b><div class="sub">${esc(x.date)} · ${esc(x.scope)}</div></div><div class="amount ${x.type==='in'?'green':'red'}">${x.type==='in'?'+':'−'}${euro(x.amount)}</div></div>`).join(''):'Ancora nessun movimento.';
 renderMoves();$('invoices').innerHTML=db.invoices.length?[...db.invoices].sort((a,b)=>b.date.localeCompare(a.date)).map(x=>{
  const opts=x.type==='Emessa'?['Da incassare','Incassata']:['Da pagare','Pagata'];
