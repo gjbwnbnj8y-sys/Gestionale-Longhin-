@@ -25,3 +25,10 @@ Lo screenshot viene elaborato nel browser; Tesseract.js e il modello italiano ve
 I dati continuano a essere salvati nel localStorage dello stesso browser/origine. Sostituire i file sul medesimo sito non cancella i dati; conservare comunque il backup JSON.
 
 Face ID: WebAuthn richiede HTTPS e supporto iOS. Il browser può consentire il codice del dispositivo come alternativa. Non equivale alla cifratura dei dati o alla protezione di un'app bancaria nativa.
+
+
+VERSIONE 7
+- Cache aggiornata per forzare il caricamento dei file nuovi.
+- OCR più prudente: ignora gli importi fusi con testo descrittivo e accetta importi nella colonna destra solo quando la riga è prevalentemente numerica.
+- Le descrizioni su due righe vengono unite se sono vicine all’importo.
+- Nessun movimento viene salvato senza conferma manuale.

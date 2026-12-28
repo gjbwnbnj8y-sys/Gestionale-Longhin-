@@ -43,7 +43,7 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
  </div>
 </div>
 
-<header><div class="brand"><img src="icon-192.png" alt="Logo G Longhin"><div><h1>Longhin · Gestione finanze</h1><p>Archivio locale sul dispositivo · versione aggiornata</p></div></div></header>
+<header><div class="brand"><img src="icon-192.png" alt="Logo G Longhin"><div><h1>Longhin · Gestione finanze</h1><p>Archivio locale sul dispositivo · versione 7 · importazione verificata</p></div></div></header>
 <nav id="tabs">
 <button class="active" data-page="home">Riepilogo</button><button data-page="mov">Movimenti</button><button data-page="fatt">Fatture</button><button data-page="scad">Scadenze</button><button data-page="backup">Dati e backup</button>
 </nav>
@@ -175,46 +175,57 @@ function inferType(desc,sign){
  return '';
 }
 function parseOcrLayout(lines,width,height){
- const valid=lines.filter(l=>l.bbox&&Number.isFinite(l.bbox.x0)&&Number.isFinite(l.bbox.y0));
+ // Parser prudente per la schermata movimenti Intesa: gli importi devono
+ // essere una riga quasi esclusivamente numerica nella colonna destra.
+ const valid=lines.filter(l=>l.bbox&&Number.isFinite(l.bbox.x0)&&Number.isFinite(l.bbox.y0)&&Number.isFinite(l.bbox.x1)&&Number.isFinite(l.bbox.y1));
  if(!valid.length||!width){$('ocrCandidates').innerHTML='<p class="empty">Non riesco a leggere le coordinate del testo. Non ho importato nulla.</p>';return;}
- const sorted=[...valid].sort((a,b)=>a.bbox.y0-b.bbox.y0);
+ const sorted=[...valid].sort((a,b)=>((a.bbox.y0+a.bbox.y1)/2)-((b.bbox.y0+b.bbox.y1)/2));
  const dateRe=/\b(\d{1,2})[./-](\d{1,2})[./-](\d{4})\b/;
  const groups=[];let current=null;
  for(const l of sorted){
   const dm=l.text.match(dateRe);
   if(dm){current={date:`${dm[3]}-${dm[2].padStart(2,'0')}-${dm[1].padStart(2,'0')}`,lines:[]};groups.push(current);continue;}
-  if(!current){if(!groups.length){current={date:today(),lines:[]};groups.push(current);}}
+  if(!current){current={date:today(),lines:[]};groups.push(current);}
   current.lines.push(l);
  }
  const candidates=[];
+ const center=l=>(l.bbox.y0+l.bbox.y1)/2;
+ const amountOnly=/^\s*[+\-−]?\s*(?:(?:\d{1,3}(?:[.\s]\d{3})+)|\d+),\d{2}\s*€?\s*[>›]?\s*$/;
  for(const g of groups){
-  const amountLines=g.lines.map(l=>({line:l,parsed:parseEuro(l.text)})).filter(x=>x.parsed && x.line.bbox.x0>width*.40);
-  const textLines=g.lines.filter(l=>l.bbox.x0<width*.72 && !parseEuro(l.text) && !isMetaLine(l.text) && /[A-Za-zÀ-ÿ]/.test(l.text));
-  for(const a of amountLines){
-   const ay=(a.line.bbox.y0+a.line.bbox.y1)/2;
-   const ranked=textLines.map(l=>({...l,cy:(l.bbox.y0+l.bbox.y1)/2,dist:Math.abs((l.bbox.y0+l.bbox.y1)/2-ay)})).sort((x,y)=>x.dist-y.dist);
-   const title=ranked[0];
-   if(!title||title.dist>Math.max(145,height*.065))continue;
-   // Aggiunge eventuale seconda riga della descrizione, ma esclude i dettagli carta/conto.
-   const descParts=[title.text];
-   const next=ranked.find(l=>l!==title && l.cy>title.cy && l.cy-title.cy<Math.max(70,height*.032) && l.dist<Math.max(120,height*.055));
-   if(next && !isMetaLine(next.text))descParts.push(next.text);
-   let desc=descParts.join(' ').replace(/\s+/g,' ').trim();
-   desc=desc.replace(/\s+(?:carta|conto|wallet|xme)\b.*$/i,'').trim();
+  const anchors=g.lines.map(line=>({line,parsed:parseEuro(line.text)}))
+   .filter(x=>x.parsed && amountOnly.test(x.line.text) && x.line.bbox.x0>width*.50);
+  const textLines=g.lines.filter(l=>l.bbox.x0<width*.76 && !parseEuro(l.text) && !isMetaLine(l.text) && /[A-Za-zÀ-ÿ]/.test(l.text));
+  for(const a of anchors){
+   const ay=center(a.line);
+   const nearby=textLines.map(l=>({...l,cy:center(l),dist:Math.abs(center(l)-ay)}))
+    .filter(l=>l.dist<=Math.max(112,height*.062))
+    .sort((x,y)=>x.cy-y.cy);
+   if(!nearby.length)continue;
+   // Le descrizioni Intesa possono occupare due righe. Le riuniamo entrambe
+   // solo se sono vicine verticalmente all'importo; i dettagli carta/conto
+   // e le righe di altri movimenti vengono esclusi.
+   const descLines=[];
+   for(const l of nearby){
+    if(!descLines.length || l.cy-descLines[descLines.length-1].cy<=Math.max(82,height*.046)) descLines.push(l);
+   }
+   if(!descLines.length)continue;
+   let desc=descLines.map(l=>l.text).join(' ').replace(/\s+/g,' ').trim();
+   desc=desc.replace(/\s+(?:carta|conto|wallet|xme)\b.*$/i,'').replace(/\s+[>›]+$/,'').trim();
    if(!desc)continue;
-   const type=inferType(desc,a.parsed.sign);
-   const confidence=Math.min(Number(title.confidence)||0,Number(a.line.confidence)||0);
-   candidates.push({date:g.date,desc,amount:a.parsed.amount,type:type||'out',needsTypeReview:!a.parsed.sign&&!type,cat:suggestCategory(desc),confidence,source:a.line.text,signMissing:!a.parsed.sign});
+   const sign=a.parsed.sign;
+   const type=inferType(desc,sign);
+   const confidence=Math.min(Number(descLines.reduce((v,l)=>Math.min(v,Number(l.confidence)||0),100)),Number(a.line.confidence)||0);
+   candidates.push({date:g.date,desc,amount:a.parsed.amount,type:type||'out',needsTypeReview:!sign&&!type,cat:suggestCategory(desc),confidence,source:a.line.text,signMissing:!sign});
   }
  }
- // Evita doppioni OCR dello stesso importo/operazione mantenendo la lettura con descrizione più completa.
+ // Un solo importo per la stessa riga/data; niente righe con importo fuso alla descrizione.
  const unique=[];
  for(const x of candidates){const idx=unique.findIndex(y=>y.date===x.date&&y.amount===x.amount&&y.type===x.type);if(idx<0)unique.push(x);else if(x.desc.length>unique[idx].desc.length)unique[idx]=x;}
  renderOcrCandidates(unique);
 }
 function renderOcrCandidates(found){
  if(!found.length){$('ocrCandidates').innerHTML='<p class="empty">Non ho trovato movimenti completi e sicuri. Non ho importato nulla: verifica il testo OCR o prova uno screenshot meno ritagliato e più nitido.</p>';return;}
- $('ocrCandidates').innerHTML='<h3>Proposte da verificare – non ancora salvate</h3><p class="sub">Le descrizioni e gli importi vengono abbinati per vicinanza verticale, anche se sono su righe diverse. Controlla data, importo e tipo prima di confermare.</p>'+found.map((x,i)=>`<div class="card"><label>Descrizione</label><input id="ocd${i}" value="${esc(x.desc)}"><div class="row"><div><label>Data</label><input id="oct${i}" type="date" value="${x.date}"></div><div><label>Importo (€)</label><input id="oca${i}" type="number" step="0.01" value="${x.amount}"></div></div><div class="row"><div><label>Tipo</label><select id="ocy${i}"><option value="out" ${x.type==='out'?'selected':''}>Uscita</option><option value="in" ${x.type==='in'?'selected':''}>Entrata</option></select></div><div><label>Categoria</label><select id="occ${i}">${['Carburante','Manutenzione auto','Assicurazioni','Pedaggi e parcheggi','Commissioni','Incassi clienti','Spesa alimentare','Casa e utenze','Trasporti','Altro'].map(c=>`<option ${c===x.cat?'selected':''}>${c}</option>`).join('')}</select></div></div><label>Ambito</label><select id="ocs${i}"><option>Autonoleggio Longhin</option><option>Personale</option></select><p class="sub">Testo importo letto: ${esc(x.source)}${x.signMissing?" · Segno non letto: verifica entrata/uscita.":""}</p></div>`).join('')+`<button class="primary" id="confirmOcr">Conferma e importa ${found.length} movimenti</button>`;
+ $('ocrCandidates').innerHTML='<h3>Proposte da verificare – non ancora salvate</h3><p class="sub">Gli importi vengono accettati solo se riconosciuti come righe numeriche separate nella colonna destra. Le descrizioni possono occupare più righe. Controlla ogni proposta prima di confermare.</p>'+found.map((x,i)=>`<div class="card"><label>Descrizione</label><input id="ocd${i}" value="${esc(x.desc)}"><div class="row"><div><label>Data</label><input id="oct${i}" type="date" value="${x.date}"></div><div><label>Importo (€)</label><input id="oca${i}" type="number" step="0.01" value="${x.amount}"></div></div><div class="row"><div><label>Tipo</label><select id="ocy${i}"><option value="out" ${x.type==='out'?'selected':''}>Uscita</option><option value="in" ${x.type==='in'?'selected':''}>Entrata</option></select></div><div><label>Categoria</label><select id="occ${i}">${['Carburante','Manutenzione auto','Assicurazioni','Pedaggi e parcheggi','Commissioni','Incassi clienti','Spesa alimentare','Casa e utenze','Trasporti','Altro'].map(c=>`<option ${c===x.cat?'selected':''}>${c}</option>`).join('')}</select></div></div><label>Ambito</label><select id="ocs${i}"><option>Autonoleggio Longhin</option><option>Personale</option></select><p class="sub">Testo importo letto: ${esc(x.source)}${x.signMissing?" · Segno non letto: verifica entrata/uscita.":""}</p></div>`).join('')+`<button class="primary" id="confirmOcr">Conferma e importa ${found.length} movimenti</button>`;
  $('confirmOcr').onclick=()=>{let added=0;found.forEach((x,i)=>{const desc=$('ocd'+i).value.trim(),date=$('oct'+i).value,amount=Number($('oca'+i).value),type=$('ocy'+i).value;if(!desc||!date||!Number.isFinite(amount)||amount<=0)return;const duplicate=db.moves.some(m=>m.date===date&&m.desc.toLowerCase()===desc.toLowerCase()&&m.amount===amount&&m.type===type);if(duplicate)return;db.moves.push({id:Date.now()+i,date,desc,amount,type,scope:$('ocs'+i).value,cat:$('occ'+i).value,account:'Intesa Sanpaolo'});added++;});save();alert('Importati '+added+' movimenti. Controlla il riepilogo.');$('ocrCandidates').innerHTML='';};
 }
 $('parseOcr').onclick=()=>{if(lastOcrLines.length){getImageDimensions($('bankImage').files[0]).then(d=>parseOcrLayout(lastOcrLines,d.width,d.height));}else $('ocrCandidates').innerHTML='<p class="empty">Per estrarre i movimenti seleziona e leggi nuovamente lo screenshot.</p>';};
