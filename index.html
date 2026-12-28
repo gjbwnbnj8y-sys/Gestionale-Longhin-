@@ -90,7 +90,7 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
 <button class="primary" id="readInvoice">Leggi fattura</button><p class="sub" id="invoiceOcrStatus">Nessun file selezionato.</p>
 <div id="invoiceOcrReview" hidden><div class="sub">Controlla i dati riconosciuti e correggili se necessario.</div><div class="row"><div><label>Numero fattura</label><input id="ifnum"></div><div><label>Data fattura</label><input id="ifdate" type="date"></div></div>
 <label>Cliente / Fornitore</label><input id="ifwho">
-<div class="row"><div><label>Tipo documento</label><select id="iftype"><option>Emessa</option><option>Ricevuta</option></select></div><div><label>Totale fattura (€)</label><input id="ifamount" type="number" step="0.01"></div></div>
+<div class="row"><div><label>Tipo documento</label><select id="iftype"><option>Emessa</option><option>Ricevuta</option></select></div><div><label>Totale fattura IVA inclusa (€)</label><input id="ifamount" type="number" step="0.01"></div></div>
 <div class="row"><div><label>Imponibile (€)</label><input id="ifbase" type="number" step="0.01"></div><div><label>IVA (€)</label><input id="ifvat" type="number" step="0.01"></div></div>
 <label>Testo letto (facoltativo, modificabile)</label><textarea id="invoiceOcrText" rows="5"></textarea>
 <button class="primary" id="saveScannedInvoice">Conferma e inserisci fattura</button></div></div>
@@ -133,15 +133,37 @@ $('ftype').onchange=syncInvoiceStatusOptions;syncInvoiceStatusOptions();
 $('addInvoice').onclick=()=>{if(!$('fwho').value.trim()||!Number($('famount').value))return alert('Inserisci soggetto e importo.');db.invoices.push({id:Date.now(),num:$('fnum').value,amount:Number($('famount').value),who:$('fwho').value.trim(),type:$('ftype').value,status:$('fstatus').value,date:$('fdate').value});$('fnum').value='';$('famount').value='';$('fwho').value='';save()};
 // Lettura locale fatture: immagini con Tesseract; PDF con PDF.js + Tesseract sulla prima pagina.
 function parseInvoiceText(txt){
- const clean=txt.replace(/\u00a0/g,' ').replace(/\s+/g,' ');
- const dateM=clean.match(/(?:data\s*(?:fattura|documento)?\s*[:n.]?\s*)?(\d{1,2})[\/.-](\d{1,2})[\/.-](20\d{2})/i);
+ const raw=txt.replace(/\u00a0/g,' ');
+ const clean=raw.replace(/[ \t]+/g,' ').replace(/\r/g,'\n');
+ const flat=clean.replace(/\s+/g,' ');
+ const dateM=flat.match(/(?:data\s*(?:fattura|documento)?\s*[:n.]?\s*)?(\d{1,2})[\/.-](\d{1,2})[\/.-](20\d{2})/i);
  const date=dateM?`${dateM[3]}-${dateM[2].padStart(2,'0')}-${dateM[1].padStart(2,'0')}`:today();
- const numM=clean.match(/(?:fattura\s*(?:n(?:umero)?\.?|#)?|numero\s*documento)\s*[:n.]?\s*([A-Z0-9\/-]{1,24})/i);
- const money=clean.match(/(?:totale\s*(?:documento|fattura|da\s*pagare|a\s*pagare)?|importo\s*totale|totale\s*complessivo)\s*[:€ ]{0,8}([\d.]+,\d{2})/i);
- const amounts=[...clean.matchAll(/(?:€\s*)?(\d{1,3}(?:\.\d{3})*,\d{2}|\d+,\d{2})\s*€?/g)].map(m=>Number(m[1].replace(/\./g,'').replace(',','.'))).filter(n=>n>0);
- const total=money?Number(money[1].replace(/\./g,'').replace(',','.')):(amounts.length?Math.max(...amounts):0);
- const nameM=clean.match(/(?:cliente|destinatario|cedente\s*prestatore|fornitore|intestatario)\s*[:\-]?\s*([A-ZÀ-Ü][A-ZÀ-Üa-zà-ü0-9 '&.-]{3,55})/i);
- return {num:numM?numM[1]:'',date,who:nameM?nameM[1].trim():'',amount:total};
+ const numM=flat.match(/(?:fattura\s*(?:n(?:umero)?\.?|#)?|numero\s*documento)\s*[:n.]?\s*([A-Z0-9\/-]{1,24})/i);
+ const moneyToken='(?:€\\s*)?([0-9]{1,3}(?:[. ][0-9]{3})*,[0-9]{2}|[0-9]+,[0-9]{2})(?:\\s*€)?';
+ const lines=clean.split(/\n+/).map(x=>x.trim()).filter(Boolean);
+ let total=0, base=0, vat=0;
+ // Priorità al totale finale, mai al subtotale/imponibile.
+ const totalLabels=/(?:^|\b)(?:totale(?:\s+(?:fattura|documento|complessivo|da\s+pagare|a\s+pagare))?|importo\s+totale|totale\s+iva\s+inclusa)\b/i;
+ for(let i=lines.length-1;i>=0&&!total;i--){
+   const line=lines[i];
+   if(/subtotale|imponibile/i.test(line))continue;
+   if(totalLabels.test(line)){
+     const m=line.match(new RegExp(moneyToken));
+     if(m)total=Number(m[1].replace(/[. ]/g,'').replace(',','.'));
+     else if(i+1<lines.length){const n=lines[i+1].match(new RegExp(moneyToken));if(n)total=Number(n[1].replace(/[. ]/g,'').replace(',','.'));}
+   }
+ }
+ // Alcuni OCR uniscono etichetta e importo in un'unica riga o appiattiscono il testo.
+ if(!total){const m=flat.match(/(?:^|\b)totale\s+(?:fattura|documento|complessivo|da\s+pagare|a\s+pagare)\s*(?:€\s*)?([0-9]{1,3}(?:[. ]?[0-9]{3})*,[0-9]{2})/i);if(m)total=Number(m[1].replace(/[. ]/g,'').replace(',','.'));}
+ const amountPattern=/([0-9]{1,3}(?:[. ]?[0-9]{3})*,[0-9]{2}|[0-9]+,[0-9]{2})/;
+ for(let i=0;i<lines.length;i++){
+   if(/subtotale|imponibile/i.test(lines[i])){const m=lines[i].match(amountPattern)||(lines[i+1]||'').match(amountPattern);if(m)base=Number(m[1].replace(/[. ]/g,'').replace(',','.'));}
+   if(/imposte|iva\b/i.test(lines[i])){const m=lines[i].match(amountPattern)||(lines[i+1]||'').match(amountPattern);if(m)vat=Number(m[1].replace(/[. ]/g,'').replace(',','.'));}
+ }
+ const amounts=[...flat.matchAll(/(?:€\s*)?([0-9]{1,3}(?:[. ]?[0-9]{3})*,[0-9]{2}|[0-9]+,[0-9]{2})\s*€?/g)].map(m=>Number(m[1].replace(/[. ]/g,'').replace(',','.'))).filter(n=>n>0);
+ if(!total&&amounts.length)total=Math.max(...amounts);
+ const nameM=flat.match(/(?:cliente|destinatario|cedente\s*prestatore|fornitore|intestatario)\s*[:\-]?\s*([A-ZÀ-Ü][A-ZÀ-Üa-zà-ü0-9 '&.-]{3,55})/i);
+ return {num:numM?numM[1]:'',date,who:nameM?nameM[1].trim():'',amount:total,base,vat};
 }
 $('readInvoice').onclick=async()=>{
  const f=$('invoiceFile').files[0];if(!f)return alert('Seleziona prima una fattura.');
@@ -156,7 +178,7 @@ $('readInvoice').onclick=async()=>{
   }else{image=f;}
   const result=await Tesseract.recognize(image,'ita',{logger:m=>{if(m.status==='recognizing text')$('invoiceOcrStatus').textContent='Lettura OCR: '+Math.round((m.progress||0)*100)+'%'}});
   const txt=result.data.text||'';const d=parseInvoiceText(txt);
-  $('ifnum').value=d.num;$('ifdate').value=d.date;$('ifwho').value=d.who;$('ifamount').value=d.amount||'';$('ifbase').value='';$('ifvat').value='';$('invoiceOcrText').value=txt;
+  $('ifnum').value=d.num;$('ifdate').value=d.date;$('ifwho').value=d.who;$('ifamount').value=d.amount||'';$('ifbase').value=d.base||'';$('ifvat').value=d.vat||'';$('invoiceOcrText').value=txt;
   $('invoiceOcrReview').hidden=false;$('invoiceOcrStatus').textContent='Lettura completata. Verifica e correggi i campi prima di confermare.';
  }catch(e){console.error(e);$('invoiceOcrStatus').textContent='Non sono riuscito a leggere il file. Puoi inserire la fattura manualmente.';alert('Lettura non riuscita. Prova con un PDF testuale o una scansione più nitida.')}
  finally{$('readInvoice').disabled=false}
