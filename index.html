@@ -49,7 +49,7 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
  </div>
 </div>
 
-<header><div class="brand"><img src="icon-192.png" alt="Logo G Gestionale"><div><h1>Gestionale</h1><p>Archivio locale sul dispositivo · versione 13.3 · fatture e riepilogo aggiornati</p></div></div></header>
+<header><div class="brand"><img src="icon-192.png" alt="Logo G Gestionale"><div><h1>Gestionale</h1><p>Archivio locale sul dispositivo · versione 13.4 · lettore Numbers e controlli fatture</p></div></div></header>
 <nav id="tabs">
 <button class="active" data-page="home">Riepilogo</button><button data-page="mov">Movimenti</button><button data-page="fatt">Fatture</button><button data-page="scad">Scadenze</button><button data-page="backup">Dati e backup</button>
 </nav>
@@ -204,11 +204,11 @@ async function loadJSZip(){
 }
 
 async function readNumbersDirect(file){
- // Parser JavaScript eseguito sul dispositivo: il documento non viene caricato su server.
- // Il CDN fornisce soltanto il codice della libreria, non riceve il contenuto della fattura.
+ // Lettura locale: il file viene passato alla libreria nel browser e non caricato su un server.
+ // API pubblica documentata: NumbersDocument.load(bytes), doc.toMarkdown(), table.toCsv().
  const mod=await import('https://esm.sh/cupertino-files@0.7.0');
  if(!mod.NumbersDocument||typeof mod.NumbersDocument.load!=='function')
-  throw new Error('Lettore Numbers non disponibile in questa versione.');
+  throw new Error('La libreria Numbers è stata caricata, ma NumbersDocument.load non è disponibile.');
  const bytes=new Uint8Array(await file.arrayBuffer());
  const doc=mod.NumbersDocument.load(bytes);
  const chunks=[];
@@ -216,19 +216,20 @@ async function readNumbersDirect(file){
   const md=doc.toMarkdown();
   if(md)chunks.push(String(md));
  }
+ let tablesCount=0;
  if(typeof doc.tables==='function'){
-  const tables=doc.tables();
+  const tables=doc.tables()||[]; tablesCount=tables.length;
   for(let i=0;i<tables.length;i++){
    const t=tables[i];
    if(t&&typeof t.toCsv==='function'){
     const csv=t.toCsv();
-    if(csv)chunks.push('TABELLA NUMBERS '+(i+1)+'\\n'+csv);
+    if(csv)chunks.push('TABELLA NUMBERS '+(i+1)+'\n'+csv);
    }
   }
  }
- const text=chunks.join('\\n\\n');
- if(!text.trim())throw new Error('Il lettore non ha trovato celle o tabelle estraibili nel documento.');
- return text;
+ const text=chunks.join('\n\n').trim();
+ if(!text)throw new Error('Il documento è stato aperto, ma non sono state estratte celle o tabelle. Tabelle individuate: '+tablesCount+'.');
+ return {text,tablesCount,bytes:bytes.length};
 }
 function parseFlexibleNumbersMoney(raw){
  if(raw==null)return 0;
@@ -499,11 +500,12 @@ async function readOneInvoice(file,idx,total){
  let txt='',d=null,kind='';
  if(name.endsWith('.numbers')){
   kind='Numbers · lettura diretta + OCR';
-  let directNumbersText='',directTotals={base:0,vat:0,amount:0,verified:false};
+  let directNumbersText='',directTotals={base:0,vat:0,amount:0,verified:false},directReadError='',directTablesCount=0;
   try{
-   directNumbersText=await readNumbersDirect(file);
+   const directResult=await readNumbersDirect(file);
+   directNumbersText=directResult.text; directTablesCount=directResult.tablesCount;
    directTotals=parseNumbersTableTotals(directNumbersText);
-  }catch(e){console.warn('Lettura strutturale Numbers non riuscita:',e);}
+  }catch(e){directReadError=e&&e.message?e.message:String(e);console.warn('Lettura strutturale Numbers non riuscita:',e);}
   const blob=await readNumbersPreview(file);
   await ensureOCR();
   const fullRuns=await readNumbersFullPage(blob);
@@ -581,7 +583,8 @@ async function readOneInvoice(file,idx,total){
   const result=await Tesseract.recognize(image,'ita');
   txt=result.data.text||'';d=parseInvoiceText(txt);
  }
- return {fileName:file.name,kind,txt,d:d||{},type:'Emessa',error:(!d||(!d.amount&&!d.who)||d.ocrNeedsCheck)?'Importi da verificare: le letture OCR non concordano. Controlla la fattura originale.':''};
+ const readNote=name.endsWith('.numbers')?(directNumbersText?('Lettura strutturata: '+directTablesCount+' tabelle. '):('Lettura strutturata non riuscita: '+(directReadError||'nessun dato estratto')+'. ')):'';
+ return {fileName:file.name,kind,txt,d:d||{},type:'Emessa',error:readNote+((!d||(!d.amount&&!d.who)||d.ocrNeedsCheck)?'Importi da verificare: non sono stati confermati da una lettura strutturata coerente. Controlla la fattura originale.':'')};
 }
 function renderInvoiceBatch(){
  const root=$('invoiceBatchRows');

@@ -1,40 +1,11 @@
-LONGHIN FINANZE – PACCHETTO AGGIORNATO v5
+GESTIONALE 13.4 – LETTORE NUMBERS CON DIAGNOSTICA
 
-CARICARE NELLA ROOT DEL REPOSITORY GITHUB (sovrascrivendo i file omonimi):
-- index.html
-- manifest.webmanifest
-- sw.js
-- icon.svg
-- icon-192.png
-- icon-512.png
-- apple-touch-icon.png
+Questa build aggiorna il tentativo di lettura strutturata dei file .numbers usando l’API pubblica documentata di cupertino-files 0.7.0 (NumbersDocument.load, toMarkdown, tables, toCsv).
 
-Non caricare lo ZIP nel repository e non creare una sottocartella.
+IMPORTANTE: la lettura del pacchetto è locale nel browser. Il codice della libreria viene richiesto al CDN esm.sh; il contenuto della fattura non viene inviato al CDN.
 
-AGGIORNAMENTI
-- Nuovo logo: G bianca, sfondo verde e monete dorate.
-- Icona per schermata Home iPhone, favicon e icone PWA 192/512.
-- Cache aggiornata v5; al rilascio elimina la cache precedente e attiva il nuovo service worker.
-- OCR rielaborato: abbina gli importi alle descrizioni usando la vicinanza verticale, anche quando importo e descrizione sono su righe distinte.
-- Le righe con segno non riconosciuto sono proposte da verificare; l'utente deve confermare prima del salvataggio.
-- Deduplicazione dei movimenti proposti.
+La build mostra se la lettura strutturata è riuscita e quante tabelle ha trovato. I campi imponibile, IVA e totale restano da verificare quando le fonti non concordano.
 
-PRIVACY E LIMITI
-Lo screenshot viene elaborato nel browser; Tesseract.js e il modello italiano vengono scaricati da CDN al primo utilizzo. Il contenuto dello screenshot non viene caricato da questa app su un server. OCR resta sperimentale: controllare sempre tutte le proposte prima di confermare.
+LIMITAZIONE DI VERIFICA: in questo ambiente non è stato possibile eseguire il browser contro il CDN e validare l’estrazione sui quattro file Numbers originali. Questa è quindi una build diagnostica, NON una versione certificata per registrare automaticamente gli importi. Conservare il backup prima di aggiornare GitHub. Non cancella né migra il localStorage.
 
-I dati continuano a essere salvati nel localStorage dello stesso browser/origine. Sostituire i file sul medesimo sito non cancella i dati; conservare comunque il backup JSON.
-
-Face ID: WebAuthn richiede HTTPS e supporto iOS. Il browser può consentire il codice del dispositivo come alternativa. Non equivale alla cifratura dei dati o alla protezione di un'app bancaria nativa.
-
-
-VERSIONE 8
-- Cache aggiornata per forzare il caricamento dei file nuovi.
-- OCR più prudente: ignora gli importi fusi con testo descrittivo e accetta importi nella colonna destra solo quando la riga è prevalentemente numerica.
-- Le descrizioni su due righe vengono unite se sono vicine all’importo.
-- Nessun movimento viene salvato senza conferma manuale.
-
-VERSIONE 10: aggiunta importazione fatture da immagini e PDF. Il sistema esegue OCR sul dispositivo; i campi estratti sono una bozza e devono essere verificati manualmente prima del salvataggio. Per PDF scansionati legge la prima pagina. Al primo uso scarica Tesseract/PDF.js da CDN.
-
-
-BACKUP SU IPHONE / ICLOUD DRIVE
-Apri Dati e backup e premi “Backup · Salva su File”. Su iPhone si apre il menu Condividi: scegli “Salva su File”, poi iCloud Drive e la cartella Longhin Gestionale (puoi crearla se non esiste). Il file backup-gestionale-longhin.json contiene movimenti, fatture e scadenze. Per ripristinarlo, seleziona il file nella sezione Ripristina backup e premi Ripristina dati. Il backup JSON non è cifrato: proteggi il tuo account iCloud e non condividerlo.
+Nome app e titolo: Gestionale.
