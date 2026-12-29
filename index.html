@@ -49,7 +49,7 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
  </div>
 </div>
 
-<header><div class="brand"><img src="icon-192.png" alt="Logo G Longhin"><div><h1>Gestionale</h1><p>Archivio locale sul dispositivo · versione 13 · fatture e riepilogo aggiornati</p></div></div></header>
+<header><div class="brand"><img src="icon-192.png" alt="Logo G Gestionale"><div><h1>Gestionale</h1><p>Archivio locale sul dispositivo · versione 13.3 · fatture e riepilogo aggiornati</p></div></div></header>
 <nav id="tabs">
 <button class="active" data-page="home">Riepilogo</button><button data-page="mov">Movimenti</button><button data-page="fatt">Fatture</button><button data-page="scad">Scadenze</button><button data-page="backup">Dati e backup</button>
 </nav>
@@ -117,11 +117,11 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
 </section>
 </main><footer>Gestionale · dati salvati localmente sul dispositivo</footer>
 <script>
-const KEY='longhin_finance_v1';
+const KEY='Gestionale_finance_v1';
 let db=JSON.parse(localStorage.getItem(KEY)||'{"moves":[],"invoices":[],"dues":[]}');
 // Migrazione innocua delle etichette: conserva tutti i movimenti e le fatture già salvati.
-(db.moves||[]).forEach(x=>{if(x.scope==='Autonoleggio Longhin')x.scope='Attività'});
-(db.invoices||[]).forEach(x=>{if(x.scope==='Autonoleggio Longhin')x.scope='Attività'});
+(db.moves||[]).forEach(x=>{if(x.scope==='Autonoleggio Gestionale')x.scope='Attività'});
+(db.invoices||[]).forEach(x=>{if(x.scope==='Autonoleggio Gestionale')x.scope='Attività'});
 const $=id=>document.getElementById(id);
 const euro=n=>new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'}).format(Number(n)||0);
 const today=()=>new Date().toISOString().slice(0,10);
@@ -201,6 +201,74 @@ let invoiceBatch=[];
 async function loadJSZip(){
  if(window.JSZip)return;
  await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';s.onload=ok;s.onerror=()=>no(new Error('Lettore archivio Numbers non disponibile.'));document.head.appendChild(s);});
+}
+
+async function readNumbersDirect(file){
+ // Parser JavaScript eseguito sul dispositivo: il documento non viene caricato su server.
+ // Il CDN fornisce soltanto il codice della libreria, non riceve il contenuto della fattura.
+ const mod=await import('https://esm.sh/cupertino-files@0.7.0');
+ if(!mod.NumbersDocument||typeof mod.NumbersDocument.load!=='function')
+  throw new Error('Lettore Numbers non disponibile in questa versione.');
+ const bytes=new Uint8Array(await file.arrayBuffer());
+ const doc=mod.NumbersDocument.load(bytes);
+ const chunks=[];
+ if(typeof doc.toMarkdown==='function'){
+  const md=doc.toMarkdown();
+  if(md)chunks.push(String(md));
+ }
+ if(typeof doc.tables==='function'){
+  const tables=doc.tables();
+  for(let i=0;i<tables.length;i++){
+   const t=tables[i];
+   if(t&&typeof t.toCsv==='function'){
+    const csv=t.toCsv();
+    if(csv)chunks.push('TABELLA NUMBERS '+(i+1)+'\\n'+csv);
+   }
+  }
+ }
+ const text=chunks.join('\\n\\n');
+ if(!text.trim())throw new Error('Il lettore non ha trovato celle o tabelle estraibili nel documento.');
+ return text;
+}
+function parseFlexibleNumbersMoney(raw){
+ if(raw==null)return 0;
+ let s=String(raw).replace(/[€\\s]/g,'').replace(/[Oo]/g,'0').replace(/[Il|]/g,'1');
+ s=s.replace(/[^0-9,.-]/g,'');
+ if(!s||!/[0-9]/.test(s))return 0;
+ if(s.includes(',')&&s.includes('.'))s=s.replace(/\\./g,'').replace(',','.');
+ else if(s.includes(','))s=s.replace(',','.');
+ else if((s.match(/\\./g)||[]).length>1)s=s.replace(/\\./g,'');
+ else if(/\\.\\d{3}$/.test(s))s=s.replace(/\\./g,'');
+ const n=Number(s);
+ return Number.isFinite(n)&&n>=0?n:0;
+}
+function parseNumbersTableTotals(text){
+ const lines=String(text||'').split(/\\n+/).map(s=>s.replace(/\\s+/g,' ').trim()).filter(Boolean);
+ const pick=(label,exclude)=>{
+  const found=[];
+  for(let i=0;i<lines.length;i++){
+   const line=lines[i];
+   if(!label.test(line)||(exclude&&exclude.test(line)))continue;
+   const matches=[...line.matchAll(/(?:€\\s*)?([0-9]{1,3}(?:[.\\s][0-9]{3})*(?:[,.][0-9]{2})|[0-9]+[,.][0-9]{2}|[0-9]+)(?:\\s*€)?/g)];
+   if(matches.length){
+    // Nell'ultima cella della riga si trova normalmente l'importo, dopo l'aliquota IVA.
+    const n=parseFlexibleNumbersMoney(matches[matches.length-1][1]);
+    if(n>0)found.push(n);
+   } else if(i+1<lines.length){
+    const next=[...lines[i+1].matchAll(/([0-9]{1,3}(?:[.\\s][0-9]{3})*(?:[,.][0-9]{2})|[0-9]+[,.][0-9]{2}|[0-9]+)/g)];
+    if(next.length){const n=parseFlexibleNumbersMoney(next[next.length-1][1]);if(n>0)found.push(n);}
+   }
+  }
+  if(!found.length)return 0;
+  const counts=new Map();found.forEach(v=>counts.set(v,(counts.get(v)||0)+1));
+  const ranked=[...counts.entries()].sort((a,b)=>b[1]-a[1]);
+  return ranked[0][0];
+ };
+ const base=pick(/sub.?totale|imponibile/i,/iva|imposte/i);
+ const vat=pick(/imposte|iva\\b/i);
+ const amount=pick(/\\btotale\\b/i,/sub.?totale|imponibile/i);
+ const sum=base>0&&vat>0?Math.round((base+vat)*100)/100:0;
+ return {base,vat,amount,verified:!!(sum&&amount&&Math.abs(sum-amount)<.011)};
 }
 async function readNumbersPreview(file){
  await loadJSZip();
@@ -430,11 +498,16 @@ async function readOneInvoice(file,idx,total){
  const name=file.name.toLowerCase();
  let txt='',d=null,kind='';
  if(name.endsWith('.numbers')){
-  kind='Numbers · OCR anteprima';
+  kind='Numbers · lettura diretta + OCR';
+  let directNumbersText='',directTotals={base:0,vat:0,amount:0,verified:false};
+  try{
+   directNumbersText=await readNumbersDirect(file);
+   directTotals=parseNumbersTableTotals(directNumbersText);
+  }catch(e){console.warn('Lettura strutturale Numbers non riuscita:',e);}
   const blob=await readNumbersPreview(file);
   await ensureOCR();
   const fullRuns=await readNumbersFullPage(blob);
-  txt=fullRuns.join('\\n');
+  txt=[directNumbersText,...fullRuns].filter(Boolean).join('\\n');
   const cropResults=[];
   try{
    const crops=await makeInvoiceOcrCrops(blob);
@@ -452,14 +525,16 @@ async function readOneInvoice(file,idx,total){
   // Unisci OCR pagina intera, ritagli e letture della zona importi.
   // La versione precedente usava solo i ritagli finali: se il riepilogo era fuori
   // da quell'area, lasciava vuoti campi che il testo OCR aveva già riconosciuto.
-  const evidence=[...fullRuns,...(typeof cropResults!=='undefined'?cropResults:[]),...(totalsResult.texts||[]),txt];
+  const evidence=[directNumbersText,...fullRuns,...(typeof cropResults!=='undefined'?cropResults:[]),...(totalsResult.texts||[]),txt];
   const extracted=parseTotalsFromAllEvidence(evidence);
   const consensus=parseTotalsConsensus(totalsResult.texts||[]);
-  const finalTotals=extracted.verified?extracted:consensus;
+  // Priorità ai dati strutturati del file Numbers; OCR come seconda fonte.
+  const finalTotals=directTotals.verified?directTotals:(extracted.verified?extracted:consensus);
   d.base=finalTotals.base||0;
   d.vat=finalTotals.vat||0;
   d.amount=finalTotals.amount||0;
   d.ocrNeedsCheck=!finalTotals.base||!finalTotals.vat||!finalTotals.amount;
+  if(directNumbersText)d.numbersReadMode='strutturale';
   // Numbers preview layouts often print the invoice number and customer without labels.
   const flat=txt.replace(/\s+/g,' ');
   if(!d.num){const m=flat.match(/FATTURA\s+NUMERO\s*[:.]?\s*([A-Z0-9\/-]+)/i);if(m)d.num=m[1];}
@@ -619,18 +694,18 @@ window.addDueToCalendar=id=>{
  const compact=x.date.replace(/-/g,'');
  const start=compact+'T090000',end=compact+'T093000';
  const title='Scadenza: '+x.desc;
- const description='Scadenza gestionale Longhin'+(x.amount?'\\nImporto: '+euro(x.amount):'');
- const uid=(globalThis.crypto?.randomUUID?.()||('longhin-'+Date.now()+'-'+Math.random().toString(16).slice(2)))+'@longhin-gestionale';
+ const description='Scadenza gestionale Gestionale'+(x.amount?'\\nImporto: '+euro(x.amount):'');
+ const uid=(globalThis.crypto?.randomUUID?.()||('Gestionale-'+Date.now()+'-'+Math.random().toString(16).slice(2)))+'@Gestionale-gestionale';
  const stamp=new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'');
  const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Gestionale//Scadenze//IT','CALSCALE:GREGORIAN','METHOD:PUBLISH','BEGIN:VEVENT','UID:'+uid,'DTSTAMP:'+stamp,'DTSTART:'+start,'DTEND:'+end,'SUMMARY:'+icsEscape(title),'DESCRIPTION:'+icsEscape(description),'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEscape(title+' - tra 7 giorni'),'TRIGGER:-P7D','END:VALARM','BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEscape(title+' - oggi'),'TRIGGER:PT0M','END:VALARM','END:VEVENT','END:VCALENDAR'];
  const blob=new Blob([lines.join('\r\n')+'\r\n'],{type:'text/calendar;charset=utf-8'});
- const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='scadenza-longhin-'+compact+'.ics';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+ const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='scadenza-Gestionale-'+compact+'.ics';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
  alert('File calendario creato. Aprilo da File su iPhone e scegli Aggiungi per inserirlo in Calendario.');
 };
 
 $('export').onclick=()=>{
  const payload=JSON.stringify(db,null,2);
- const file=new File([payload],'backup-gestionale-longhin.json',{type:'application/json',lastModified:Date.now()});
+ const file=new File([payload],'backup-gestionale-Gestionale.json',{type:'application/json',lastModified:Date.now()});
  const status=$('backupStatus');
  // Su iPhone/iPad il foglio di condivisione permette di scegliere “Salva su File”.
  if(navigator.share && (!navigator.canShare || navigator.canShare({files:[file]}))){
@@ -760,7 +835,7 @@ function renderOcrCandidates(found){
 $('parseOcr').onclick=()=>{if(lastOcrLines.length){getImageDimensions($('bankImage').files[0]).then(d=>parseOcrLayout(lastOcrLines,d.width,d.height));}else $('ocrCandidates').innerHTML='<p class="empty">Per estrarre i movimenti seleziona e leggi nuovamente lo screenshot.</p>';};
 
 // Blocco biometrico WebAuthn: credenziale platform, verifica utente obbligatoria.
-const AUTH_KEY='longhin_webauthn_credential_v1';
+const AUTH_KEY='Gestionale_webauthn_credential_v1';
 const gate=$('authGate'), authBtn=$('authButton'), authMsg=$('authMessage');
 function b64u(buf){return btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
 function fromB64u(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return Uint8Array.from(atob(s),c=>c.charCodeAt(0));}
@@ -771,7 +846,7 @@ async function registerBiometric(){
  const userId=rand(16);
  const cred=await navigator.credentials.create({publicKey:{
   challenge:rand(),rp:{name:'Gestionale',id:location.hostname},
-  user:{id:userId,name:'utente-longhin',displayName:'Utente Longhin'},
+  user:{id:userId,name:'utente-Gestionale',displayName:'Utente Gestionale'},
   pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],
   authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required',residentKey:'preferred'},
   timeout:60000,attestation:'none'
