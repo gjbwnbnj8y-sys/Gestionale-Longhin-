@@ -6,3 +6,5 @@ Le librerie esterne non sono ancora tutte incluse localmente: questa versione no
 13.6.2: corretto l'invio degli eventi calendario su iPhone: usa il foglio Condividi di iOS per passare il file ICS al Calendario, con fallback apertura del file; non usa piu' il download diretto che Safari PWA puo' bloccare.
 
 13.6.3: pulsante Aggiungi scadenza al Calendario per fatture passive riallineato al metodo gia' usato dal Gestionale per le scadenze ordinarie, eliminando il foglio Condividi aggiunto nella 13.6.2.
+
+13.6.4: corretto il controllo della data di scadenza nel pulsante calendario delle fatture passive: ora accetta correttamente date ISO YYYY-MM-DD come 2027-01-15.
