@@ -1,7 +1,4 @@
-GESTIONALE 13.5.1 - FACE ID + SICUREZZA
-Password principale AES-256-GCM come fallback.
-Face ID via WebAuthn platform authenticator; blocco dopo 5 minuti.
-Chiave AES conservata localmente in IndexedDB dopo il primo accesso con password.
-Backup JSON cifrato con password separata.
-NOTA: Face ID è un controllo di sblocco locale dell'interfaccia; la chiave AES è memorizzata in IndexedDB e non è legata crittograficamente alla biometria. Per un vincolo hardware servirebbe WebAuthn PRF supportato dal browser o app nativa.
-Conserva la password principale e le password dei backup.
+GESTIONALE 13.6 - FATTURE DA PAGARE
+Aggiunta sezione separata per fatture passive/fornitori, campi fornitore, numero, date, imponibile, IVA, totale IVA inclusa, scadenza e stato pagamento. Scadenza esportabile in Calendario Apple tramite file ICS con avvisi 7 giorni prima e il giorno stesso alle 09:00.
+Dati mantenuti nel database cifrato AES-256-GCM esistente. La struttura accetta anche archivi precedenti senza payables e li aggiorna senza perdere i dati.
+LIMITAZIONE OFFLINE: questa build non contiene ancora tutte le librerie e i modelli OCR/PDF/Excel/Numbers; alcune letture documentali necessitano della connessione al primo uso. Non dichiarare il supporto OCR completamente offline.
