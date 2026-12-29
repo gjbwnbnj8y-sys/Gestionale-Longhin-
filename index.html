@@ -86,9 +86,10 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
 <section id="fatt" class="page">
 <h2>Fatture</h2>
 <div class="card"><h3>Carica una fattura</h3>
-<p class="sub">Seleziona una fattura PDF, un'immagine, un file Excel oppure un documento Numbers. PDF e immagini vengono letti con OCR; Excel viene letto direttamente. Per Numbers il gestionale ti guida nell'esportazione in Excel tramite l'app Numbers. I documenti vengono elaborati sul dispositivo.</p>
-<label>Seleziona file fattura (PDF, immagini, Excel, Numbers)</label><input id="invoiceFile" type="file" accept="application/pdf,image/*,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.xls,application/vnd.ms-excel,.numbers,application/vnd.apple.numbers">
-<button class="primary" id="readInvoice">Leggi fattura</button><p class="sub" id="invoiceOcrStatus">Nessun file selezionato.</p>
+<p class="sub">Seleziona una o più fatture PDF, immagini, Excel o Numbers. PDF e immagini vengono letti con OCR; Excel viene letto direttamente; per Numbers viene estratta e letta con OCR l’anteprima incorporata, quando disponibile. Ogni documento viene elaborato separatamente sul dispositivo.</p>
+<label>Seleziona una o più fatture (PDF, immagini, Excel, Numbers)</label><input id="invoiceFile" type="file" multiple accept="application/pdf,image/*,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.xls,application/vnd.ms-excel,.numbers,application/vnd.apple.numbers">
+<button class="primary" id="readInvoice">Leggi tutte le fatture selezionate</button><p class="sub" id="invoiceOcrStatus">Puoi selezionare più documenti insieme. Ogni file verrà elaborato separatamente.</p>
+<div id="invoiceBatchReview" hidden><h3>Fatture riconosciute</h3><p class="sub">Controlla ogni scheda: i documenti non leggibili sono segnalati e non verranno salvati finché non li completi.</p><div id="invoiceBatchRows"></div><button class="primary" id="saveInvoiceBatch">Conferma e salva tutte le fatture valide</button></div>
 <div id="invoiceOcrReview" hidden><div class="sub">Controlla i dati riconosciuti e correggili se necessario.</div><div class="row"><div><label>Numero fattura</label><input id="ifnum"></div><div><label>Data fattura</label><input id="ifdate" type="date"></div></div>
 <label>Cliente / Fornitore</label><input id="ifwho">
 <div class="row"><div><label>Tipo documento</label><select id="iftype"><option>Emessa</option><option>Ricevuta</option></select></div><div><label>Totale fattura IVA inclusa (€)</label><input id="ifamount" type="number" step="0.01"></div></div>
@@ -192,45 +193,116 @@ function showInvoiceReview(txt,d){
  $('ifamount').value=d.amount||'';$('ifbase').value=d.base||'';$('ifvat').value=d.vat||'';
  $('invoiceOcrText').value=txt;$('invoiceOcrReview').hidden=false;
 }
-$('readInvoice').onclick=async()=>{
- const f=$('invoiceFile').files[0];if(!f)return alert('Seleziona prima una fattura.');
- $('readInvoice').disabled=true;$('invoiceOcrStatus').textContent='Lettura del documento sul dispositivo…';
- try{
-  const fname=f.name.toLowerCase();
-  if(fname.endsWith('.numbers')){
-   $('invoiceOcrStatus').textContent='Per leggere questo documento, esportalo prima da Numbers in formato Excel.';
-   alert('Per convertire il documento: aprilo in Numbers, tocca … (Altro) → Esporta → Excel, salva il file in File/iCloud Drive e poi seleziona qui il file .xlsx. Il gestionale leggerà automaticamente il foglio Excel.');
-   return;
+
+let invoiceBatch=[];
+async function loadJSZip(){
+ if(window.JSZip)return;
+ await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';s.onload=ok;s.onerror=()=>no(new Error('Lettore archivio Numbers non disponibile.'));document.head.appendChild(s);});
+}
+async function readNumbersPreview(file){
+ await loadJSZip();
+ const zip=await JSZip.loadAsync(await file.arrayBuffer());
+ const candidates=['preview.jpg','preview-web.jpg','preview-micro.jpg'];
+ for(const n of candidates){const entry=zip.file(n);if(entry){const blob=await entry.async('blob');if(blob.size>1000)return blob;}}
+ const imgs=Object.keys(zip.files).filter(n=>/^Data\/.*\.(jpe?g|png)$/i.test(n));
+ for(const n of imgs){const blob=await zip.file(n).async('blob');if(blob.size>10000)return blob;}
+ throw new Error('Il documento Numbers non contiene un’anteprima immagine leggibile.');
+}
+async function ensureOCR(){
+ if(window.Tesseract)return;
+ await new Promise((ok,no)=>{const s=document.createElement('script');s.src=OCR_CDN;s.onload=ok;s.onerror=()=>no(new Error('Motore OCR non disponibile.'));document.head.appendChild(s);});
+}
+async function readOneInvoice(file,idx,total){
+ const name=file.name.toLowerCase();
+ let txt='',d=null,kind='';
+ if(name.endsWith('.numbers')){
+  kind='Numbers · OCR anteprima';
+  const blob=await readNumbersPreview(file);
+  await ensureOCR();
+  const result=await Tesseract.recognize(blob,'ita');
+  txt=result.data.text||'';
+  d=parseInvoiceText(txt);
+  // Numbers preview layouts often print the invoice number and customer without labels.
+  const flat=txt.replace(/\s+/g,' ');
+  if(!d.num){const m=flat.match(/FATTURA\s+NUMERO\s*[:.]?\s*([A-Z0-9\/-]+)/i);if(m)d.num=m[1];}
+  if(!d.who){
+   const lines=txt.split(/\n+/).map(s=>s.trim()).filter(Boolean);
+   const pos=lines.findIndex(s=>/FATTURA\s+NUMERO/i.test(s));
+   const candidates=(pos>=0?lines.slice(pos+1,pos+7):lines);
+   const customer=candidates.find(s=>/^[A-ZÀ-Ü][A-ZÀ-Ü0-9 &'.,-]{4,55}$/.test(s)&&!/^(VIA|P\.?IVA|CODICE|DESCRIZIONE|QUANTITÀ|TOTALE|SUBTOTALE|IMPOSTE)/i.test(s));
+   if(customer)d.who=customer.trim();
   }
-  if(fname.endsWith('.xlsx')||fname.endsWith('.xls')||f.type.includes('spreadsheet')||f.type==='application/vnd.ms-excel'){
-   $('invoiceOcrStatus').textContent='Lettura del foglio Excel…';
-   await loadSheetJS();
-   const wb=XLSX.read(await f.arrayBuffer(),{type:'array',cellDates:true});
-   const chunks=[];
-   wb.SheetNames.forEach(name=>{
-    const ws=wb.Sheets[name];
-    chunks.push('FOGLIO: '+name);
-    chunks.push(XLSX.utils.sheet_to_csv(ws,{FS:' | ',RS:'\\n',blankrows:false}));
-   });
-   const txt=chunks.join('\\n');
-   const d=invoiceFieldsFromText(txt);
-   showInvoiceReview(txt,d);
-   $('invoiceOcrStatus').textContent='File Excel letto. Controlla i dati riconosciuti e correggili prima di salvare.';
-   return;
-  }
-  if(!window.Tesseract){await new Promise((ok,no)=>{let sc=document.createElement('script');sc.src=OCR_CDN;sc.onload=ok;sc.onerror=no;document.head.appendChild(sc)})}
-  let image;
-  if(f.type==='application/pdf'||f.name.toLowerCase().endsWith('.pdf')){
-   if(!window.pdfjsLib){await new Promise((ok,no)=>{let sc=document.createElement('script');sc.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';sc.onload=ok;sc.onerror=no;document.head.appendChild(sc)})}
+  const totalMatch=flat.match(/Totale\s*(?:€\s*)?([0-9.]+,[0-9]{2})/i);
+  if(totalMatch)d.amount=Number(totalMatch[1].replace(/\./g,'').replace(',','.'));
+  const baseMatch=flat.match(/Subtotale\s*(?:€\s*)?([0-9.]+,[0-9]{2})/i);
+  if(baseMatch)d.base=Number(baseMatch[1].replace(/\./g,'').replace(',','.'));
+  const vatMatch=flat.match(/Imposte?\s*.*?([0-9.]+,[0-9]{2})/i);
+  if(vatMatch)d.vat=Number(vatMatch[1].replace(/\./g,'').replace(',','.'));
+ }else if(name.endsWith('.xlsx')||name.endsWith('.xls')||file.type.includes('spreadsheet')||file.type==='application/vnd.ms-excel'){
+  kind='Excel · lettura celle';
+  await loadSheetJS();
+  const wb=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:true});
+  const chunks=[];
+  wb.SheetNames.forEach(sheet=>{chunks.push('FOGLIO: '+sheet);chunks.push(XLSX.utils.sheet_to_csv(wb.Sheets[sheet],{FS:' | ',RS:'\n',blankrows:false}));});
+  txt=chunks.join('\n');d=invoiceFieldsFromText(txt);
+ }else{
+  kind='OCR';
+  await ensureOCR();
+  let image=file;
+  if(file.type==='application/pdf'||name.endsWith('.pdf')){
+   if(!window.pdfjsLib)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s);});
    pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-   const pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;const page=await pdf.getPage(1);const vp=page.getViewport({scale:2});const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;await page.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;image=c;
-  }else{image=f;}
-  const result=await Tesseract.recognize(image,'ita',{logger:m=>{if(m.status==='recognizing text')$('invoiceOcrStatus').textContent='Lettura OCR: '+Math.round((m.progress||0)*100)+'%'}});
-  const txt=result.data.text||'';const d=parseInvoiceText(txt);
-  showInvoiceReview(txt,d);
-  $('invoiceOcrStatus').textContent='Lettura completata. Verifica e correggi i campi prima di confermare.';
- }catch(e){console.error(e);$('invoiceOcrStatus').textContent='Non sono riuscito a leggere il file. Puoi inserire la fattura manualmente.';alert('Lettura non riuscita. Prova con un PDF testuale o una scansione più nitida.')}
- finally{$('readInvoice').disabled=false}
+   const pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise;
+   const page=await pdf.getPage(1),vp=page.getViewport({scale:2}),c=document.createElement('canvas');
+   c.width=vp.width;c.height=vp.height;await page.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;image=c;
+  }
+  const result=await Tesseract.recognize(image,'ita');
+  txt=result.data.text||'';d=parseInvoiceText(txt);
+ }
+ return {fileName:file.name,kind,txt,d:d||{},type:'Emessa',error:(!d||(!d.amount&&!d.who))?'Dati non riconosciuti completamente: verifica o completa i campi.':''};
+}
+function renderInvoiceBatch(){
+ const root=$('invoiceBatchRows');
+ root.innerHTML=invoiceBatch.map((x,i)=>`<div class="card" style="margin:12px 0"><b>${esc(x.fileName)}</b><div class="sub">${esc(x.kind)}${x.error?' · '+esc(x.error):''}</div>
+ <div class="row"><div><label>Numero</label><input data-batch="${i}" data-field="num" value="${esc(x.d.num||'')}"></div><div><label>Data</label><input type="date" data-batch="${i}" data-field="date" value="${esc(x.d.date||today())}"></div></div>
+ <label>Cliente / Fornitore</label><input data-batch="${i}" data-field="who" value="${esc(x.d.who||'')}">
+ <div class="row"><div><label>Tipo</label><select data-batch="${i}" data-field="type"><option ${x.type==='Emessa'?'selected':''}>Emessa</option><option ${x.type==='Ricevuta'?'selected':''}>Ricevuta</option></select></div><div><label>Totale (€)</label><input type="number" step="0.01" data-batch="${i}" data-field="amount" value="${x.d.amount||''}"></div></div>
+ <div class="row"><div><label>Imponibile (€)</label><input type="number" step="0.01" data-batch="${i}" data-field="base" value="${x.d.base||''}"></div><div><label>IVA (€)</label><input type="number" step="0.01" data-batch="${i}" data-field="vat" value="${x.d.vat||''}"></div></div>
+ <details><summary>Testo riconosciuto</summary><textarea rows="4" readonly>${esc(x.txt)}</textarea></details></div>`).join('');
+ root.querySelectorAll('[data-batch]').forEach(el=>el.addEventListener('change',()=>{
+  const i=Number(el.dataset.batch),field=el.dataset.field;
+  if(field==='type')invoiceBatch[i].type=el.value;
+  else if(['amount','base','vat'].includes(field))invoiceBatch[i].d[field]=Number(el.value)||0;
+  else invoiceBatch[i].d[field]=el.value;
+ }));
+ $('invoiceBatchReview').hidden=!invoiceBatch.length;
+}
+$('readInvoice').onclick=async()=>{
+ const selected=[...$('invoiceFile').files];
+ if(!selected.length)return alert('Seleziona almeno una fattura.');
+ $('readInvoice').disabled=true;$('invoiceBatchReview').hidden=true;invoiceBatch=[];
+ let errors=0;
+ for(let i=0;i<selected.length;i++){
+  $('invoiceOcrStatus').textContent=`Elaborazione fattura ${i+1} di ${selected.length}: ${selected[i].name}`;
+  try{invoiceBatch.push(await readOneInvoice(selected[i],i,selected.length));}
+  catch(e){console.error(e);errors++;invoiceBatch.push({fileName:selected[i].name,kind:'Non letto',txt:'',d:{date:today()},type:'Emessa',error:e.message||'Errore di lettura'});}
+  renderInvoiceBatch();
+ }
+ $('invoiceOcrStatus').textContent=`Elaborazione terminata: ${selected.length-errors} documenti letti, ${errors} con errori. Controlla le schede prima di salvare.`;
+ $('readInvoice').disabled=false;
+};
+$('saveInvoiceBatch').onclick=()=>{
+ const valid=invoiceBatch.filter(x=>x.d.who&&Number(x.d.amount)>0);
+ if(!valid.length)return alert('Nessuna fattura completa da salvare. Completa almeno cliente/fornitore e totale.');
+ if(valid.length!==invoiceBatch.length&&!confirm(`${valid.length} fatture complete su ${invoiceBatch.length}. Vuoi salvare solo quelle complete?`))return;
+ const now=Date.now();
+ valid.forEach((x,i)=>{
+  const status=x.type==='Emessa'?'Da incassare':'Da pagare';
+  db.invoices.push({id:now+i,num:String(x.d.num||''),amount:Number(x.d.amount),base:Number(x.d.base)||null,vat:Number(x.d.vat)||null,who:String(x.d.who).trim(),type:x.type,status,date:x.d.date||today(),sourceFile:x.fileName,ocrText:x.txt});
+ });
+ const n=valid.length;invoiceBatch=[];$('invoiceBatchReview').hidden=true;$('invoiceFile').value='';
+ $('invoiceOcrStatus').textContent=`Salvate ${n} fatture nell’archivio.`;
+ save();
 };
 $('saveScannedInvoice').onclick=()=>{
  const amount=Number($('ifamount').value);if(!amount||!$('ifwho').value.trim())return alert('Controlla almeno cliente/fornitore e totale fattura.');
@@ -238,7 +310,6 @@ $('saveScannedInvoice').onclick=()=>{
  db.invoices.push({id:Date.now(),num:$('ifnum').value.trim(),amount,base:Number($('ifbase').value)||null,vat:Number($('ifvat').value)||null,who:$('ifwho').value.trim(),type,status,date:$('ifdate').value||today(),sourceFile:$('invoiceFile').files[0]?.name||'',ocrText:$('invoiceOcrText').value});
  $('invoiceOcrReview').hidden=true;$('invoiceFile').value='';$('invoiceOcrStatus').textContent='Fattura inserita come non pagata/non incassata. Puoi cambiarne lo stato dall’archivio.';save();
 };
-
 window.setInvoiceStatus=id=>{
  const x=db.invoices.find(x=>x.id===id);if(!x)return;
  const sel=$('invstatus-'+id);if(!sel)return;
