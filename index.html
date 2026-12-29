@@ -40,16 +40,18 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
 <body>
 
 <div id="authGate" style="position:fixed;inset:0;z-index:9999;background:#172554;color:white;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center">
- <div style="width:100%;max-width:360px">
-  <div style="font-size:58px;margin-bottom:16px">🔐</div>
-  <h1 style="font-size:25px;margin:0 0 8px">Gestionale protetto</h1>
-  <p id="authMessage" style="color:#cbd5e1;line-height:1.5">Configura l'accesso biometrico del tuo iPhone.</p>
-  <button id="authButton" style="width:100%;border:0;border-radius:12px;padding:15px;background:#60a5fa;color:#10214f;font-size:16px;font-weight:800;margin-top:18px">Attiva Face ID</button>
-  <p style="font-size:11px;color:#cbd5e1;margin-top:16px">L'autenticazione è gestita da iOS. Se il dispositivo lo consente, potrebbe essere richiesto il codice iPhone come alternativa.</p>
- </div>
-</div>
+ <div style="width:100%;max-width:380px">
+  <div style="font-size:52px;margin-bottom:12px">🔐</div><h1 style="font-size:25px;margin:0 0 8px">Gestionale protetto</h1>
+  <p id="authMessage" style="color:#cbd5e1;line-height:1.5">Sblocca con Face ID oppure usa la password principale.</p>
+  <button id="faceButton" style="width:100%;border:0;border-radius:12px;padding:15px;background:#60a5fa;color:#10214f;font-size:16px;font-weight:800;margin:10px 0">Sblocca con Face ID</button>
+  <p style="font-size:12px;color:#cbd5e1;margin:8px 0">In alternativa</p>
+  <input id="masterPassword" type="password" autocomplete="current-password" placeholder="Password principale" style="box-sizing:border-box;width:100%;padding:14px;border-radius:10px;border:1px solid #94a3b8;margin:8px 0;color:#111827;background:white">
+  <input id="confirmPassword" type="password" autocomplete="new-password" placeholder="Conferma password (prima configurazione)" style="box-sizing:border-box;width:100%;padding:14px;border-radius:10px;border:1px solid #94a3b8;margin:0 0 10px;color:#111827;background:white;display:none">
+  <button id="authButton" style="width:100%;border:0;border-radius:12px;padding:14px;background:#e2e8f0;color:#10214f;font-size:15px;font-weight:800;margin-top:6px">Accedi con password</button>
+  <p style="font-size:11px;color:#cbd5e1;margin-top:16px">Face ID è la modalità rapida. La password principale resta il metodo alternativo.</p>
+ </div></div>
 
-<header><div class="brand"><img src="icon-192.png" alt="Logo G Gestionale"><div><h1>Gestionale</h1><p>Archivio locale sul dispositivo · versione 13.4.4 · parser importi e IVA 10%</p></div></div></header>
+<header><div class="brand"><img src="icon-192.png" alt="Logo G Gestionale"><div><h1>Gestionale</h1><p>Archivio locale sul dispositivo · versione 13.5.1 · Face ID e sicurezza AES-256-GCM</p></div></div></header>
 <nav id="tabs">
 <button class="active" data-page="home">Riepilogo</button><button data-page="mov">Movimenti</button><button data-page="fatt">Fatture</button><button data-page="scad">Scadenze</button><button data-page="backup">Dati e backup</button>
 </nav>
@@ -118,7 +120,7 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
 </main><footer>Gestionale · dati salvati localmente sul dispositivo</footer>
 <script>
 const KEY='Gestionale_finance_v1';
-let db=JSON.parse(localStorage.getItem(KEY)||'{"moves":[],"invoices":[],"dues":[]}');
+let db={moves:[],invoices:[],dues:[]};
 // Migrazione innocua delle etichette: conserva tutti i movimenti e le fatture già salvati.
 (db.moves||[]).forEach(x=>{if(x.scope==='Autonoleggio Gestionale')x.scope='Attività'});
 (db.invoices||[]).forEach(x=>{if(x.scope==='Autonoleggio Gestionale')x.scope='Attività'});
@@ -126,7 +128,7 @@ const $=id=>document.getElementById(id);
 const euro=n=>new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'}).format(Number(n)||0);
 const today=()=>new Date().toISOString().slice(0,10);
 $('mdate').value=today();$('fdate').value=today();
-function save(){localStorage.setItem(KEY,JSON.stringify(db));render()}
+function save(){if(!securityKey){alert('Gestionale bloccato: sblocca prima di salvare.');return Promise.resolve(false);}const snapshot=JSON.stringify(db);saveQueue=saveQueue.then(async()=>{const encBox=await encryptText(snapshot,securityKey);localStorage.setItem(DATA_KEY,JSON.stringify(encBox));render();return true;}).catch(e=>{alert('Errore durante il salvataggio cifrato: '+(e.message||e));return false;});return saveQueue;}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{document.querySelectorAll('nav button,.page').forEach(x=>x.classList.remove('active'));b.classList.add('active');$(b.dataset.page).classList.add('active')});
 $('addMove').onclick=()=>{let amount=Number($('mamount').value);if(!amount||!$('mdesc').value.trim())return alert('Inserisci descrizione e importo.');db.moves.push({id:Date.now(),date:$('mdate').value,amount,desc:$('mdesc').value.trim(),type:$('mtype').value,scope:$('mscope').value,cat:$('mcat').value,account:$('maccount').value});$('mamount').value='';$('mdesc').value='';save()};
@@ -682,27 +684,36 @@ window.addDueToCalendar=id=>{
  alert('File calendario creato. Aprilo da File su iPhone e scegli Aggiungi per inserirlo in Calendario.');
 };
 
-$('export').onclick=()=>{
- const payload=JSON.stringify(db,null,2);
- const file=new File([payload],'backup-gestionale-Gestionale.json',{type:'application/json',lastModified:Date.now()});
+$('export').onclick=async()=>{
  const status=$('backupStatus');
- // Su iPhone/iPad il foglio di condivisione permette di scegliere “Salva su File”.
- if(navigator.share && (!navigator.canShare || navigator.canShare({files:[file]}))){
+ try{
+  if(!securityKey)throw new Error('Sblocca prima il Gestionale.');
+  const payload=JSON.stringify({format:'GestionaleEncryptedBackup',version:1,createdAt:new Date().toISOString(),data:db});
+  const backupPassword=prompt('Crea una password per questo backup cifrato (almeno 12 caratteri):');if(!backupPassword)return;if(backupPassword.length<12)throw new Error('La password del backup deve contenere almeno 12 caratteri.');const encrypted=await encryptBackup(payload,backupPassword);
+  const file=new File([JSON.stringify(encrypted,null,2)],'backup-gestionale-cifrato.json',{type:'application/json',lastModified:Date.now()});
+  if(navigator.share && (!navigator.canShare || navigator.canShare({files:[file]}))){
    status.textContent='Apertura del menu di condivisione…';
-   navigator.share({files:[file],title:'Backup Gestionale',text:'Backup dei dati del Gestionale'}).then(()=>{
-     status.textContent='Menu di condivisione aperto. Scegli “Salva su File” per conservarlo in iCloud Drive.';
-   }).catch(err=>{
-     if(err && err.name==='AbortError'){status.textContent='Operazione annullata: nessun backup è stato salvato.';return;}
-     downloadBackup(file,status);
-   });
- }else{downloadBackup(file,status)}
+   try{await navigator.share({files:[file],title:'Backup cifrato Gestionale',text:'Backup cifrato AES-256-GCM'});status.textContent='Menu di condivisione aperto. Salva il file in File/iCloud Drive.';}
+   catch(err){if(err&&err.name==='AbortError'){status.textContent='Operazione annullata: nessun backup salvato.';return;}downloadBackup(file,status);}
+  }else downloadBackup(file,status);
+ }catch(e){status.textContent='Backup non creato: '+(e.message||e);}
 };
-function downloadBackup(file,status){
- const url=URL.createObjectURL(file),a=document.createElement('a');a.href=url;a.download=file.name;document.body.appendChild(a);a.click();a.remove();
- setTimeout(()=>URL.revokeObjectURL(url),1500);
- status.textContent='Download avviato. Se il menu di condivisione non è disponibile, apri il file scaricato e salvalo in File.';
-}
-$('restore').onclick=()=>{let f=$('restorefile').files[0];if(!f)return alert('Seleziona un file JSON.');let r=new FileReader();r.onload=()=>{try{let d=JSON.parse(r.result);if(!d.moves||!d.invoices||!d.dues)throw 0;if(confirm('Il ripristino sostituirà i dati attuali. Continuare?')){db=d;save();alert('Backup ripristinato.')}}catch(e){alert('File di backup non valido.')}};r.readAsText(f)};
+function downloadBackup(file,status){const url=URL.createObjectURL(file),a=document.createElement('a');a.href=url;a.download=file.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);status.textContent='Download avviato. Conserva il file e la password.';}
+$('restore').onclick=async()=>{
+ const f=$('restorefile').files[0];if(!f)return alert('Seleziona un backup cifrato JSON.');
+ try{const raw=JSON.parse(await f.text());let restored;
+ if(raw.format==='GestionaleEncryptedBackup'){
+  const pw=prompt('Inserisci la password usata per creare questo backup:');if(!pw)return;
+  const plain=await decryptBackup(raw,pw),parsed=JSON.parse(plain);restored=parsed.data;
+ }else if(validDb(raw)){
+  if(!confirm('Questo è un vecchio backup non cifrato. Verrà letto solo localmente e subito salvato nel nuovo archivio AES-256-GCM. Continuare?'))return;
+  restored=raw;
+ }else throw new Error('Formato backup non riconosciuto.');
+ if(!validDb(restored))throw new Error('Il contenuto non supera i controlli di integrità.');
+ if(!confirm('Il ripristino sostituirà movimenti, fatture e scadenze attuali. Continuare?'))return;
+ db=restored;await save();alert('Backup verificato e ripristinato nell’archivio cifrato.');
+ }catch(e){alert('Ripristino non eseguito: '+(e.message||'password errata o file danneggiato')+'. I dati attuali non sono stati modificati.');}
+};
 $('importCsv').onclick=()=>{let f=$('csvfile').files[0];if(!f)return alert('Seleziona un CSV.');let r=new FileReader();r.onload=()=>{let lines=r.result.split(/\r?\n/).filter(Boolean);let count=0;for(let i=1;i<lines.length;i++){let p=lines[i].split(/[;,]/).map(s=>s.trim().replace(/^"|"$/g,''));if(p.length<3)continue;let date=p[0],desc=p[1],raw=p[2].replace(/\./g,'').replace(',','.');let amount=Number(raw);if(!date||!desc||!Number.isFinite(amount)||!amount)continue;let exists=db.moves.some(x=>x.date===date&&x.desc===desc&&x.amount===Math.abs(amount));if(exists)continue;db.moves.push({id:Date.now()+i,date,desc,amount:Math.abs(amount),type:amount<0?'out':'in',scope:'Attività',cat:'Altro',account:'Intesa Sanpaolo'});count++}save();alert('Importati '+count+' movimenti. Controlla che colonne e segno degli importi siano corretti.')};r.readAsText(f,'utf-8')};
 // OCR locale con lettura per colonne e righe: non crea movimenti se descrizione/importo non sono associabili.
 const OCR_CDN='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
@@ -813,48 +824,38 @@ function renderOcrCandidates(found){
 }
 $('parseOcr').onclick=()=>{if(lastOcrLines.length){getImageDimensions($('bankImage').files[0]).then(d=>parseOcrLayout(lastOcrLines,d.width,d.height));}else $('ocrCandidates').innerHTML='<p class="empty">Per estrarre i movimenti seleziona e leggi nuovamente lo screenshot.</p>';};
 
-// Blocco biometrico WebAuthn: credenziale platform, verifica utente obbligatoria.
-const AUTH_KEY='Gestionale_webauthn_credential_v1';
-const gate=$('authGate'), authBtn=$('authButton'), authMsg=$('authMessage');
-function b64u(buf){return btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
-function fromB64u(s){s=s.replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';return Uint8Array.from(atob(s),c=>c.charCodeAt(0));}
-function rand(n=32){const a=new Uint8Array(n);crypto.getRandomValues(a);return a;}
-function hasBiometricSupport(){return window.isSecureContext && !!window.PublicKeyCredential && !!navigator.credentials;}
-async function registerBiometric(){
- if(!hasBiometricSupport())throw new Error('Face ID tramite Safari richiede un indirizzo HTTPS e un iPhone compatibile. Apri il gestionale in Safari aggiornato.');
- const userId=rand(16);
- const cred=await navigator.credentials.create({publicKey:{
-  challenge:rand(),rp:{name:'Gestionale',id:location.hostname},
-  user:{id:userId,name:'utente-Gestionale',displayName:'Utente Gestionale'},
-  pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],
-  authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required',residentKey:'preferred'},
-  timeout:60000,attestation:'none'
- }});
- if(!cred)throw new Error('Registrazione biometrica annullata.');
- localStorage.setItem(AUTH_KEY,b64u(cred.rawId));
-}
-async function verifyBiometric(){
- const saved=localStorage.getItem(AUTH_KEY);
- if(!saved){await registerBiometric();return;}
- if(!hasBiometricSupport())throw new Error('Autenticazione biometrica non disponibile. Apri l’indirizzo HTTPS in Safari.');
- const assertion=await navigator.credentials.get({publicKey:{
-  challenge:rand(),allowCredentials:[{type:'public-key',id:fromB64u(saved)}],
-  userVerification:'required',timeout:60000
- }});
- if(!assertion)throw new Error('Autenticazione non completata.');
-}
-function unlockApp(){gate.style.display='none';}
-authBtn.onclick=async()=>{
- authBtn.disabled=true;authMsg.textContent='Conferma l’identità sul tuo iPhone…';
- try{
-  await verifyBiometric();
-  unlockApp();
-  authMsg.textContent='Accesso verificato.';
- }catch(e){
-  authMsg.textContent=e.message||'Autenticazione non riuscita. Riprova.';
- }finally{authBtn.disabled=false;authBtn.textContent=localStorage.getItem(AUTH_KEY)?'Sblocca con Face ID':'Attiva Face ID';}
-};
-if(localStorage.getItem(AUTH_KEY))authBtn.textContent='Sblocca con Face ID';
+
+
+const AUTH_META_KEY='Gestionale_security_meta_v1',DATA_KEY='Gestionale_encrypted_data_v1',BIO_CRED_KEY='Gestionale_faceid_credential_v1',KEY_DB='GestionaleSecurity',KEY_STORE='keys',KEY_ID='local-aes-key';
+let securityKey=null,saveQueue=Promise.resolve(),idleTimer=null;
+const gate=$('authGate'),authBtn=$('authButton'),faceBtn=$('faceButton'),authMsg=$('authMessage'),pwInput=$('masterPassword'),pwConfirm=$('confirmPassword'),enc=new TextEncoder(),dec=new TextDecoder();
+function randomBytes(n=16){const a=new Uint8Array(n);crypto.getRandomValues(a);return a;}
+function toB64(a){let s='';a.forEach(x=>s+=String.fromCharCode(x));return btoa(s);}
+function fromB64(s){return Uint8Array.from(atob(s),c=>c.charCodeAt(0));}
+async function deriveKey(password,salt){const material=await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:310000,hash:'SHA-256'},material,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);}
+async function encryptText(text,key){const iv=randomBytes(12),cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,tagLength:128},key,enc.encode(text));return {alg:'AES-256-GCM',iv:toB64(iv),ciphertext:toB64(new Uint8Array(cipher))};}
+async function decryptText(box,key){if(!box||box.alg!=='AES-256-GCM')throw new Error('Dati cifrati non validi.');const p=await crypto.subtle.decrypt({name:'AES-GCM',iv:fromB64(box.iv),tagLength:128},key,fromB64(box.ciphertext));return dec.decode(p);}
+function validDb(d){return !!d&&Array.isArray(d.moves)&&Array.isArray(d.invoices)&&Array.isArray(d.dues);}
+async function encryptBackup(payload,password){const salt=randomBytes(16),key=await deriveKey(password,salt),box=await encryptText(payload,key);return {format:'GestionaleEncryptedBackup',version:1,kdf:'PBKDF2-SHA-256',iterations:310000,salt:toB64(salt),...box};}
+async function decryptBackup(box,password){if(box.format!=='GestionaleEncryptedBackup'||box.kdf!=='PBKDF2-SHA-256'||box.alg!=='AES-256-GCM'||box.version!==1)throw new Error('Formato backup cifrato non supportato.');return decryptText(box,await deriveKey(password,fromB64(box.salt)));}
+function openKeyDb(){return new Promise((resolve,reject)=>{const req=indexedDB.open(KEY_DB,1);req.onupgradeneeded=()=>req.result.createObjectStore(KEY_STORE);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});}
+async function storeLocalKey(key){const d=await openKeyDb();await new Promise((resolve,reject)=>{const tx=d.transaction(KEY_STORE,'readwrite');tx.objectStore(KEY_STORE).put(key,KEY_ID);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);});d.close();}
+async function getLocalKey(){const d=await openKeyDb();const value=await new Promise((resolve,reject)=>{const tx=d.transaction(KEY_STORE,'readonly'),r=tx.objectStore(KEY_STORE).get(KEY_ID);r.onsuccess=()=>resolve(r.result||null);r.onerror=()=>reject(r.error);});d.close();return value;}
+function hasFaceID(){return window.isSecureContext&&!!window.PublicKeyCredential&&!!navigator.credentials;}
+async function registerFaceID(){if(!hasFaceID())throw new Error('Face ID richiede Safari aggiornato e HTTPS.');const c=await navigator.credentials.create({publicKey:{challenge:randomBytes(32),rp:{name:'Gestionale',id:location.hostname},user:{id:randomBytes(16),name:'utente-Gestionale',displayName:'Utente Gestionale'},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required',residentKey:'preferred'},timeout:60000,attestation:'none'}});if(!c)throw new Error('Registrazione Face ID annullata.');localStorage.setItem(BIO_CRED_KEY,toB64(new Uint8Array(c.rawId)));}
+async function verifyFaceID(){const saved=localStorage.getItem(BIO_CRED_KEY);if(!saved)throw new Error('Face ID non configurato. Accedi con password.');if(!hasFaceID())throw new Error('Face ID non disponibile. Usa la password.');const c=await navigator.credentials.get({publicKey:{challenge:randomBytes(32),allowCredentials:[{type:'public-key',id:fromB64(saved)}],userVerification:'required',timeout:60000}});if(!c)throw new Error('Autenticazione non completata.');const ad=new Uint8Array(c.response.authenticatorData);if(ad.length<37||(ad[32]&4)===0)throw new Error('Verifica biometrica non confermata dal dispositivo.');}
+async function loadEncryptedWithKey(key){const meta=JSON.parse(localStorage.getItem(AUTH_META_KEY)||'null');if(!meta||await decryptText(meta.check,key)!=='Gestionale password check')throw new Error('Chiave locale non valida.');const raw=localStorage.getItem(DATA_KEY);if(!raw)throw new Error('Archivio cifrato non trovato.');const loaded=JSON.parse(await decryptText(JSON.parse(raw),key));if(!validDb(loaded))throw new Error('Archivio decifrato non valido.');db=loaded;securityKey=key;gate.style.display='none';render();resetIdleLock();}
+function setGateMode(first){pwConfirm.style.display=first?'block':'none';faceBtn.style.display=first?'none':'block';authBtn.textContent=first?'Crea password e cifra i dati':'Accedi con password';}
+async function initialiseSecurity(){if(!window.isSecureContext||!crypto.subtle){authMsg.textContent='La cifratura richiede HTTPS e un browser moderno.';authBtn.disabled=true;faceBtn.disabled=true;return;}if(localStorage.getItem(AUTH_META_KEY)){setGateMode(false);return;}const legacy=localStorage.getItem(KEY);if(legacy){try{const old=JSON.parse(legacy);if(!validDb(old))throw 0;db=old;}catch(e){authMsg.textContent='Archivio locale non valido. Nessun dato è stato sovrascritto.';authBtn.disabled=true;return;}}setGateMode(true);authMsg.textContent='Prima configurazione: crea la password principale. Potrai poi attivare Face ID.';}
+async function unlockWithPassword(){const password=pwInput.value||'';if(password.length<12)throw new Error('Usa una password di almeno 12 caratteri.');const rawMeta=localStorage.getItem(AUTH_META_KEY);if(!rawMeta){if(password!==pwConfirm.value)throw new Error('Le password non coincidono.');const salt=randomBytes(16),key=await deriveKey(password,salt),legacy=localStorage.getItem(KEY);if(legacy){const old=JSON.parse(legacy);if(!validDb(old))throw new Error('Archivio locale non valido.');db=old;}const box=await encryptText(JSON.stringify(db),key);localStorage.setItem(DATA_KEY,JSON.stringify(box));localStorage.setItem(AUTH_META_KEY,JSON.stringify({version:1,kdf:'PBKDF2-SHA-256',iterations:310000,salt:toB64(salt),check:await encryptText('Gestionale password check',key)}));localStorage.removeItem(KEY);securityKey=key;await storeLocalKey(key);}else{const meta=JSON.parse(rawMeta),key=await deriveKey(password,fromB64(meta.salt));if(await decryptText(meta.check,key)!=='Gestionale password check')throw new Error('Password non corretta.');const loaded=JSON.parse(await decryptText(JSON.parse(localStorage.getItem(DATA_KEY)),key));if(!validDb(loaded))throw new Error('Archivio decifrato non valido.');db=loaded;securityKey=key;await storeLocalKey(key);}gate.style.display='none';pwInput.value='';pwConfirm.value='';render();resetIdleLock();if(!localStorage.getItem(BIO_CRED_KEY)&&hasFaceID()){try{await registerFaceID();}catch(e){authMsg.textContent='Password attiva. Face ID non configurato: '+e.message;}}}
+async function unlockWithFaceID(){await verifyFaceID();const key=await getLocalKey();if(!key)throw new Error('Accedi una volta con password per attivare Face ID.');await loadEncryptedWithKey(key);}
+function lockApp(){if(!securityKey)return;securityKey=null;db={moves:[],invoices:[],dues:[]};document.querySelectorAll('.page').forEach(x=>x.classList.remove('active'));$('home').classList.add('active');gate.style.display='flex';pwInput.value='';pwConfirm.value='';setGateMode(false);authMsg.textContent='Bloccato dopo 5 minuti. Sblocca con Face ID o password.';}
+function resetIdleLock(){clearTimeout(idleTimer);if(securityKey)idleTimer=setTimeout(lockApp,300000);}
+['pointerdown','keydown','touchstart','click'].forEach(ev=>document.addEventListener(ev,()=>{if(securityKey)resetIdleLock();},{passive:true}));
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&securityKey){clearTimeout(idleTimer);idleTimer=setTimeout(lockApp,300000);}});
+authBtn.onclick=async()=>{authBtn.disabled=true;try{await unlockWithPassword();}catch(e){authMsg.textContent=e.message||'Accesso non riuscito.';}finally{authBtn.disabled=false;}};
+faceBtn.onclick=async()=>{faceBtn.disabled=true;try{await unlockWithFaceID();}catch(e){authMsg.textContent=(e.message||'Face ID non riuscito.')+' Puoi usare la password principale.';}finally{faceBtn.disabled=false;}};
+initialiseSecurity();
 
 render();
 if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(()=>{})); }

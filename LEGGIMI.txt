@@ -1,0 +1,7 @@
+GESTIONALE 13.5.1 - FACE ID + SICUREZZA
+Password principale AES-256-GCM come fallback.
+Face ID via WebAuthn platform authenticator; blocco dopo 5 minuti.
+Chiave AES conservata localmente in IndexedDB dopo il primo accesso con password.
+Backup JSON cifrato con password separata.
+NOTA: Face ID è un controllo di sblocco locale dell'interfaccia; la chiave AES è memorizzata in IndexedDB e non è legata crittograficamente alla biometria. Per un vincolo hardware servirebbe WebAuthn PRF supportato dal browser o app nativa.
+Conserva la password principale e le password dei backup.
