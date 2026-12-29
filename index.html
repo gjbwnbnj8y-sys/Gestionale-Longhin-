@@ -237,58 +237,96 @@ function makeInvoiceOcrCrops(blob){
 }
 
 
+
 async function readNumbersTotalsCrop(blob){
  const img=new Image(),url=URL.createObjectURL(blob);
  try{
   await new Promise((ok,no)=>{img.onload=ok;img.onerror=no;img.src=url;});
   const w=img.naturalWidth,hh=img.naturalHeight;
-  // Zona dei tre importi nella parte bassa a destra della fattura.
-  const x=Math.floor(w*.40),y=Math.floor(hh*.675),cw=Math.floor(w*.40),ch=Math.floor(hh*.14);
-  const c=document.createElement('canvas');c.width=cw*7;c.height=ch*7;
-  const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);
-  ctx.drawImage(img,x,y,cw,ch,0,0,c.width,c.height);
-  const original=ctx.getImageData(0,0,c.width,c.height);
-  const gray=document.createElement('canvas');gray.width=c.width;gray.height=c.height;
-  const gx=gray.getContext('2d');gx.putImageData(original,0,0);
-  const bw=document.createElement('canvas');bw.width=c.width;bw.height=c.height;
-  const bx=bw.getContext('2d');bx.putImageData(original,0,0);
-  const pix=bx.getImageData(0,0,bw.width,bw.height),p=pix.data;
-  for(let i=0;i<p.length;i+=4){const g=.299*p[i]+.587*p[i+1]+.114*p[i+2];const v=g>165?255:0;p[i]=p[i+1]=p[i+2]=v;}
-  bx.putImageData(pix,0,0);
-  // Due letture indipendenti, una in scala di grigi e una binarizzata.
-  const a=await Tesseract.recognize(gray,'ita',{tessedit_pageseg_mode:'6'});
-  const b=await Tesseract.recognize(bw,'ita',{tessedit_pageseg_mode:'6'});
-  const c2=await Tesseract.recognize(gray,'ita',{tessedit_pageseg_mode:'11'});
-  return {texts:[a.data.text||'',b.data.text||'',c2.data.text||''],confidence:[a.data.confidence||0,b.data.confidence||0,c2.data.confidence||0]};
+  // Analizza più aree ampie nella metà inferiore: le fatture hanno layout diversi.
+  const regions=[
+   [.20,.60,.76,.29], // riepilogo importi in basso, colonna destra inclusa
+   [.05,.58,.90,.34], // riepilogo largo, per tabelle centrate o spostate
+   [.28,.66,.68,.22]  // seconda lettura mirata alla colonna totali
+  ];
+  const texts=[],confidence=[];
+  for(const [rx,ry,rw,rh] of regions){
+   const x=Math.floor(w*rx),y=Math.floor(hh*ry),cw=Math.floor(w*rw),ch=Math.floor(hh*rh);
+   const c=document.createElement('canvas');c.width=cw*5;c.height=ch*5;
+   const ctx=c.getContext('2d',{willReadFrequently:true});
+   ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);
+   ctx.drawImage(img,x,y,cw,ch,0,0,c.width,c.height);
+   const source=ctx.getImageData(0,0,c.width,c.height);
+   const gray=document.createElement('canvas');gray.width=c.width;gray.height=c.height;
+   gray.getContext('2d').putImageData(source,0,0);
+   const bw=document.createElement('canvas');bw.width=c.width;bw.height=c.height;
+   const bctx=bw.getContext('2d');bctx.putImageData(source,0,0);
+   const pix=bctx.getImageData(0,0,bw.width,bw.height),p=pix.data;
+   for(let i=0;i<p.length;i+=4){
+    const g=.299*p[i]+.587*p[i+1]+.114*p[i+2];
+    const v=g>172?255:0;p[i]=p[i+1]=p[i+2]=v;
+   }
+   bctx.putImageData(pix,0,0);
+   for(const [canvas,psm] of [[gray,'6'],[bw,'6'],[gray,'11']]){
+    const rr=await Tesseract.recognize(canvas,'ita',{tessedit_pageseg_mode:psm,preserve_interword_spaces:'1'});
+    texts.push(rr.data.text||'');confidence.push(Number(rr.data.confidence)||0);
+   }
+  }
+  return {texts,confidence};
  } finally {URL.revokeObjectURL(url);}
 }
+
+function parseMoneyStrict(raw){
+ if(!raw)return 0;
+ let s=String(raw).replace(/[€\s]/g,'').replace(/[Oo]/g,'0').replace(/[Il|]/g,'1');
+ // Only accept conventional Italian/European decimal notation; avoid guessing missing commas.
+ if(!/^-?\d{1,3}(?:[.]\d{3})*,\d{2}$/.test(s)&&!/^-?\d+,\d{2}$/.test(s))return 0;
+ s=s.replace(/\./g,'').replace(',','.');
+ const n=Number(s);
+ return Number.isFinite(n)?Math.abs(n):0;
+}
 function parseTotalsFromLines(text){
- const lines=text.split(/\n+/).map(s=>s.trim()).filter(Boolean);
- const get=(re)=>{
+ const lines=text.split(/\n+/).map(s=>s.replace(/\s+/g,' ').trim()).filter(Boolean);
+ const extract=(line)=>{
+  if(!line)return 0;
+  const tokens=[...line.matchAll(/(?:€\s*)?(\d[\d.,]*)(?:\s*€)?/g)].map(m=>m[1]);
+  for(let i=tokens.length-1;i>=0;i--){
+   const n=parseMoneyStrict(tokens[i]);if(n>0)return n;
+  }
+  return 0;
+ };
+ const find=(re,exclude)=>{
   for(let i=lines.length-1;i>=0;i--){
-   if(re.test(lines[i])){
-    const vals=[...lines[i].matchAll(/([0-9][0-9.,]*)/g)].map(m=>m[1]);
-    if(vals.length)return parseItalianMoneyToken(vals[vals.length-1]);
+   if(re.test(lines[i])&&!(exclude&&exclude.test(lines[i]))){
+    const n=extract(lines[i]);if(n>0)return n;
+    // OCR può mettere l'importo nella riga successiva.
+    if(i+1<lines.length){const next=extract(lines[i+1]);if(next>0)return next;}
    }
   }
   return 0;
  };
- return {base:get(/sub.?totale|imponibile/i),vat:get(/imposte|iva\b/i),amount:get(/^totale\b/i)};
+ return {
+  base:find(/sub.?totale|imponibile/i,/iva|imposte/i),
+  vat:find(/imposte|iva\b/i),
+  amount:find(/\btotale\b/i,/sub.?totale|imponibile/i)
+ };
 }
-
 function parseTotalsConsensus(ocrRuns){
- const parsed=ocrRuns.map(t=>parseTotalsFromLines(t));
+ const parsed=ocrRuns.map(parseTotalsFromLines);
  const vote=key=>{
-  const vals=parsed.map(x=>Number(x[key]||0)).filter(x=>x>0);
+  const vals=parsed.map(x=>x[key]).filter(x=>x>0);
   if(!vals.length)return 0;
   const counts=new Map();vals.forEach(v=>counts.set(v,(counts.get(v)||0)+1));
   const ranked=[...counts.entries()].sort((a,b)=>b[1]-a[1]);
-  return ranked[0][1]>=2?ranked[0][0]:(vals.length===1?vals[0]:0);
+  // Accetta solo una maggioranza reale tra le letture indipendenti.
+  return ranked[0][1]>=2?ranked[0][0]:0;
  };
  const base=vote('base'),vat=vote('vat'),amount=vote('amount');
  const arithmetic=base>0&&vat>0?Math.round((base+vat)*100)/100:0;
  const consistent=!!(arithmetic&&amount&&Math.abs(arithmetic-amount)<.011);
- return {base,vat,amount:consistent?arithmetic:(arithmetic&&!amount?arithmetic:0),consistent,needsCheck:!consistent};
+ // Se imponibile e IVA concordano tra più OCR, il totale può essere calcolato.
+ const verifiedPair=base>0&&vat>0&&parsed.filter(x=>x.base===base&&x.vat===vat).length>=2;
+ return {base:verifiedPair?base:0,vat:verifiedPair?vat:0,amount:verifiedPair?arithmetic:(consistent?amount:0),consistent:consistent||verifiedPair,needsCheck:!(consistent||verifiedPair)};
 }
 function invoiceDuplicateKey(x){
  const norm=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,'').replace(/[.,]/g,'');
@@ -298,7 +336,11 @@ function invoiceDuplicateKey(x){
 }
 function findInvoiceDuplicate(candidate){
  const key=invoiceDuplicateKey(candidate);
- return (db.invoices||[]).find(x=>invoiceDuplicateKey(x)===key);
+ const norm=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,'').replace(/[.,]/g,'');
+ const identity=[norm(candidate.num),norm(candidate.who),String(candidate.date||'').slice(0,10),norm(candidate.type)].join('|');
+ return (db.invoices||[]).find(x=>invoiceDuplicateKey(x)===key||
+  (identity!=='|||'+'' && [norm(x.num),norm(x.who),String(x.date||'').slice(0,10),norm(x.type)].join('|')===identity));
+
 }
 function parseItalianMoneyToken(raw){
  if(!raw)return 0;
@@ -352,10 +394,9 @@ async function readOneInvoice(file,idx,total){
   try{totalsResult=await readNumbersTotalsCrop(blob);txt+='\\n'+totalsResult.texts.join('\\n');}catch(e){console.warn('OCR totale fattura:',e);}
   d=parseInvoiceText(txt);
   const consensus=parseTotalsConsensus(totalsResult.texts||[]);
-  if(consensus.base>0)d.base=consensus.base;
-  if(consensus.vat>0)d.vat=consensus.vat;
-  if(consensus.amount>0)d.amount=consensus.amount;
-  if(consensus.needsCheck){d.amount=0;d.base=0;d.vat=0;}
+  d.base=consensus.base||0;
+  d.vat=consensus.vat||0;
+  d.amount=consensus.amount||0;
   d.ocrNeedsCheck=consensus.needsCheck;
   // Numbers preview layouts often print the invoice number and customer without labels.
   const flat=txt.replace(/\s+/g,' ');
@@ -380,16 +421,7 @@ async function readOneInvoice(file,idx,total){
    if(Number.isFinite(n)&&!raw.includes('.')&&Math.abs(n)>=1000)n=n/100;
    return Number.isFinite(n)?Math.abs(n):0;
   };
-  const lines=txt.split(/\\n+/);
-  const baseLine=lines.find(s=>/sub.?totale/i.test(s));
-  const vatLine=lines.find(s=>/(imposte|iva)/i.test(s));
-  const totalLine=lines.find(s=>/totale/i.test(s)&&!/sub.?totale/i.test(s));
-  const lineBase=moneyFromLine(baseLine),lineVat=moneyFromLine(vatLine),lineTotal=moneyFromLine(totalLine);
-  if(!d.base&&lineBase)d.base=lineBase;
-  if(!d.vat&&lineVat)d.vat=lineVat;
-  if(!d.amount&&lineTotal)d.amount=lineTotal;
-  // Il totale IVA inclusa è la somma di imponibile e IVA quando entrambi sono stati letti.
-  if(d.base>0&&d.vat>0)d.amount=Math.round((Number(d.base)+Number(d.vat))*100)/100;
+  // Gli importi Numbers arrivano solo dal consenso OCR e dal controllo aritmetico.\n
  }else if(name.endsWith('.xlsx')||name.endsWith('.xls')||file.type.includes('spreadsheet')||file.type==='application/vnd.ms-excel'){
   kind='Excel · lettura celle';
   await loadSheetJS();
