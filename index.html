@@ -235,6 +235,37 @@ function makeInvoiceOcrCrops(blob){
   img.src=url;
  });
 }
+
+async function readNumbersTotalsCrop(blob){
+ const img=new Image(),url=URL.createObjectURL(blob);
+ try{
+  await new Promise((ok,no)=>{img.onload=ok;img.onerror=no;img.src=url;});
+  const w=img.naturalWidth,hh=img.naturalHeight;
+  // Crop the right-hand totals column in the lower invoice area, excluding the line-item table.
+  const x=Math.floor(w*0.43),y=Math.floor(hh*0.65),cw=Math.floor(w*0.38),ch=Math.floor(hh*0.17);
+  const c=document.createElement('canvas');c.width=cw*6;c.height=ch*6;
+  const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);
+  ctx.drawImage(img,x,y,cw,ch,0,0,c.width,c.height);
+  const im=ctx.getImageData(0,0,c.width,c.height),p=im.data;
+  for(let i=0;i<p.length;i+=4){const g=.299*p[i]+.587*p[i+1]+.114*p[i+2];const v=g>180?255:(g<145?0:g);p[i]=p[i+1]=p[i+2]=v;}
+  ctx.putImageData(im,0,0);
+  const rr=await Tesseract.recognize(c,'ita',{tessedit_pageseg_mode:'6'});
+  return rr.data.text||'';
+ } finally {URL.revokeObjectURL(url);}
+}
+function parseTotalsFromLines(text){
+ const lines=text.split(/\n+/).map(s=>s.trim()).filter(Boolean);
+ const get=(re)=>{
+  for(let i=lines.length-1;i>=0;i--){
+   if(re.test(lines[i])){
+    const vals=[...lines[i].matchAll(/([0-9][0-9.,]*)/g)].map(m=>m[1]);
+    if(vals.length)return parseItalianMoneyToken(vals[vals.length-1]);
+   }
+  }
+  return 0;
+ };
+ return {base:get(/sub.?totale|imponibile/i),vat:get(/imposte|iva\b/i),amount:get(/^totale\b/i)};
+}
 function parseItalianMoneyToken(raw){
  if(!raw)return 0;
  let s=raw.replace(/[€\s]/g,'').replace(/[Oo]/g,'0').replace(/[Il]/g,'1');
@@ -283,8 +314,15 @@ async function readOneInvoice(file,idx,total){
    }
    txt+='\\n'+cropResults.join('\\n');
   }catch(e){console.warn('OCR ritaglio fattura:',e);}
+  let totalsText='';
+  try{totalsText=await readNumbersTotalsCrop(blob);if(totalsText)txt+='\\n'+totalsText;}catch(e){console.warn('OCR totale fattura:',e);}
   d=parseInvoiceText(txt);
   d=extractInvoiceAmounts(txt,d);
+  const preciseTotals=parseTotalsFromLines(totalsText);
+  if(preciseTotals.base>0)d.base=preciseTotals.base;
+  if(preciseTotals.vat>0)d.vat=preciseTotals.vat;
+  if(preciseTotals.amount>0)d.amount=preciseTotals.amount;
+  if(d.base>0&&d.vat>0)d.amount=Math.round((d.base+d.vat)*100)/100;
   // Numbers preview layouts often print the invoice number and customer without labels.
   const flat=txt.replace(/\s+/g,' ');
   if(!d.num){const m=flat.match(/FATTURA\s+NUMERO\s*[:.]?\s*([A-Z0-9\/-]+)/i);if(m)d.num=m[1];}
