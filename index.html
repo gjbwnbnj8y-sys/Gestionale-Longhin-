@@ -841,15 +841,16 @@ window.setPayableStatus=id=>{
  if(next==='Pagata'){const d=prompt('Data effettiva del pagamento (AAAA-MM-GG):',today());if(d===null)return;if(!/^\d{4}-\d{2}-\d{2}$/.test(d)){alert('Data non valida.');return;}x.paidDate=d;}
  x.status=next;save();
 };
-window.addPayableToCalendar=async id=>{
+window.addPayableToCalendar=id=>{
  const x=db.payables.find(v=>v.id===id);if(!x)return;
- if(!x.dueDate||!/^\d{4}-\d{2}-\d{2}$/.test(x.dueDate))return alert('Questa fattura non ha una scadenza valida.');
+ if(!x.dueDate||!/^\\d{4}-\\d{2}-\\d{2}$/.test(x.dueDate))return alert('Questa fattura non ha una scadenza valida.');
  const compact=x.dueDate.replace(/-/g,''),title='Pagamento fattura '+(x.num||'')+' - '+x.who;
- const stamp=new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'');
- const uid='payable-'+x.id+'@Gestionale';
- const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Gestionale//Fatture passive//IT','CALSCALE:GREGORIAN','METHOD:PUBLISH','BEGIN:VEVENT','UID:'+uid,'DTSTAMP:'+stamp,'DTSTART:'+compact+'T090000','DTEND:'+compact+'T093000','SUMMARY:'+icsEscape(title),'DESCRIPTION:'+icsEscape('Importo totale IVA inclusa: '+euro(x.amount)+'\\nFornitore: '+x.who),'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEscape('Pagamento fattura tra 7 giorni: '+title),'TRIGGER:-P7D','END:VALARM','BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEscape('Pagamento fattura in scadenza oggi: '+title),'TRIGGER:PT0M','END:VALARM','END:VEVENT','END:VCALENDAR'];
+ const stamp=new Date().toISOString().replace(/[-:]/g,'').replace(/\\.\\d{3}/,'');
+ const uid=(globalThis.crypto?.randomUUID?.()||('Gestionale-payable-'+x.id+'-'+Date.now()))+'@Gestionale';
+ const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Gestionale//Fatture passive//IT','CALSCALE:GREGORIAN','METHOD:PUBLISH','BEGIN:VEVENT','UID:'+uid,'DTSTAMP:'+stamp,'DTSTART:'+compact+'T090000','DTEND:'+compact+'T093000','SUMMARY:'+icsEscape(title),'DESCRIPTION:'+icsEscape('Importo totale IVA inclusa: '+euro(x.amount)+'\\nFornitore: '+x.who),'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEscape(title+' - tra 7 giorni'),'TRIGGER:-P7D','END:VALARM','BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEscape(title+' - oggi'),'TRIGGER:PT0M','END:VALARM','END:VEVENT','END:VCALENDAR'];
  const blob=new Blob([lines.join('\\r\\n')+'\\r\\n'],{type:'text/calendar;charset=utf-8'});
- await deliverCalendarFile(blob,'pagamento-fattura-'+compact+'.ics');
+ const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='scadenza-Gestionale-'+compact+'.ics';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+ alert('File calendario creato. Aprilo da File su iPhone e scegli Aggiungi per inserirlo in Calendario.');
 };
 
 $('export').onclick=async()=>{
