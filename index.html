@@ -49,7 +49,7 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
  </div>
 </div>
 
-<header><div class="brand"><img src="icon-192.png" alt="Logo G Longhin"><div><h1>Longhin · Gestione finanze</h1><p>Archivio locale sul dispositivo · versione 12 · fatture e riepilogo aggiornati</p></div></div></header>
+<header><div class="brand"><img src="icon-192.png" alt="Logo G Longhin"><div><h1>Longhin · Gestione finanze</h1><p>Archivio locale sul dispositivo · versione 13 · fatture e riepilogo aggiornati</p></div></div></header>
 <nav id="tabs">
 <button class="active" data-page="home">Riepilogo</button><button data-page="mov">Movimenti</button><button data-page="fatt">Fatture</button><button data-page="scad">Scadenze</button><button data-page="backup">Dati e backup</button>
 </nav>
@@ -238,44 +238,60 @@ function makeInvoiceOcrCrops(blob){
 
 
 
+
 async function readNumbersTotalsCrop(blob){
  const img=new Image(),url=URL.createObjectURL(blob);
  try{
   await new Promise((ok,no)=>{img.onload=ok;img.onerror=no;img.src=url;});
   const w=img.naturalWidth,hh=img.naturalHeight;
-  // Analizza più aree ampie nella metà inferiore: le fatture hanno layout diversi.
-  const regions=[
-   [.20,.60,.76,.29], // riepilogo importi in basso, colonna destra inclusa
-   [.05,.58,.90,.34], // riepilogo largo, per tabelle centrate o spostate
-   [.28,.66,.68,.22]  // seconda lettura mirata alla colonna totali
+  const specs=[
+   {x:.30,y:.60,w:.68,h:.34,scale:6},
+   {x:.05,y:.56,w:.92,h:.38,scale:5},
+   {x:.38,y:.64,w:.58,h:.25,scale:7}
   ];
   const texts=[],confidence=[];
-  for(const [rx,ry,rw,rh] of regions){
-   const x=Math.floor(w*rx),y=Math.floor(hh*ry),cw=Math.floor(w*rw),ch=Math.floor(hh*rh);
-   const c=document.createElement('canvas');c.width=cw*5;c.height=ch*5;
+  for(const s of specs){
+   const c=document.createElement('canvas'),cw=Math.floor(w*s.w),ch=Math.floor(hh*s.h);
+   c.width=cw*s.scale;c.height=ch*s.scale;
    const ctx=c.getContext('2d',{willReadFrequently:true});
    ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);
-   ctx.drawImage(img,x,y,cw,ch,0,0,c.width,c.height);
-   const source=ctx.getImageData(0,0,c.width,c.height);
-   const gray=document.createElement('canvas');gray.width=c.width;gray.height=c.height;
-   gray.getContext('2d').putImageData(source,0,0);
-   const bw=document.createElement('canvas');bw.width=c.width;bw.height=c.height;
-   const bctx=bw.getContext('2d');bctx.putImageData(source,0,0);
-   const pix=bctx.getImageData(0,0,bw.width,bw.height),p=pix.data;
-   for(let i=0;i<p.length;i+=4){
-    const g=.299*p[i]+.587*p[i+1]+.114*p[i+2];
-    const v=g>172?255:0;p[i]=p[i+1]=p[i+2]=v;
+   ctx.imageSmoothingEnabled=false;
+   ctx.drawImage(img,Math.floor(w*s.x),Math.floor(hh*s.y),cw,ch,0,0,c.width,c.height);
+   const raw=ctx.getImageData(0,0,c.width,c.height);
+   const sharpen=document.createElement('canvas');sharpen.width=c.width;sharpen.height=c.height;
+   const sc=sharpen.getContext('2d');sc.putImageData(raw,0,0);
+   const bin=document.createElement('canvas');bin.width=c.width;bin.height=c.height;
+   const bc=bin.getContext('2d');bc.putImageData(raw,0,0);
+   const px=bc.getImageData(0,0,bin.width,bin.height),d=px.data;
+   for(let i=0;i<d.length;i+=4){
+    const g=.299*d[i]+.587*d[i+1]+.114*d[i+2];
+    const v=g>185?255:(g<135?0:g);d[i]=d[i+1]=d[i+2]=v;
    }
-   bctx.putImageData(pix,0,0);
-   for(const [canvas,psm] of [[gray,'6'],[bw,'6'],[gray,'11']]){
-    const rr=await Tesseract.recognize(canvas,'ita',{tessedit_pageseg_mode:psm,preserve_interword_spaces:'1'});
+   bc.putImageData(px,0,0);
+   for(const [canvas,psm,lang] of [[sharpen,'6','ita+eng'],[bin,'6','ita+eng'],[sharpen,'11','ita+eng']]){
+    const rr=await Tesseract.recognize(canvas,lang,{tessedit_pageseg_mode:psm,preserve_interword_spaces:'1'});
     texts.push(rr.data.text||'');confidence.push(Number(rr.data.confidence)||0);
    }
   }
   return {texts,confidence};
- } finally {URL.revokeObjectURL(url);}
+ }finally{URL.revokeObjectURL(url);}
 }
-
+async function readNumbersFullPage(blob){
+ const img=new Image(),url=URL.createObjectURL(blob);
+ try{
+  await new Promise((ok,no)=>{img.onload=ok;img.onerror=no;img.src=url;});
+  const c=document.createElement('canvas'),scale=4;
+  c.width=img.naturalWidth*scale;c.height=img.naturalHeight*scale;
+  const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);
+  ctx.drawImage(img,0,0,c.width,c.height);
+  const runs=[];
+  for(const psm of ['3','6','11']){
+   const rr=await Tesseract.recognize(c,'ita+eng',{tessedit_pageseg_mode:psm,preserve_interword_spaces:'1'});
+   runs.push(rr.data.text||'');
+  }
+  return runs;
+ }finally{URL.revokeObjectURL(url);}
+}
 function parseMoneyStrict(raw){
  if(!raw)return 0;
  let s=String(raw).replace(/[€\s]/g,'').replace(/[Oo]/g,'0').replace(/[Il|]/g,'1');
@@ -379,14 +395,16 @@ async function readOneInvoice(file,idx,total){
   kind='Numbers · OCR anteprima';
   const blob=await readNumbersPreview(file);
   await ensureOCR();
-  const fullResult=await Tesseract.recognize(blob,'ita');
-  txt=fullResult.data.text||'';
+  const fullRuns=await readNumbersFullPage(blob);
+  txt=fullRuns.join('\\n');
   try{
    const crops=await makeInvoiceOcrCrops(blob);
    const cropResults=[];
    for(const crop of crops){
-    const rr=await Tesseract.recognize(crop,'ita',{tessedit_pageseg_mode:'6'});
-    cropResults.push(rr.data.text||'');
+    for(const lang of ['ita+eng','eng']){
+     const rr=await Tesseract.recognize(crop,lang,{tessedit_pageseg_mode:'6',preserve_interword_spaces:'1'});
+     cropResults.push(rr.data.text||'');
+    }
    }
    txt+='\\n'+cropResults.join('\\n');
   }catch(e){console.warn('OCR ritaglio fattura:',e);}
@@ -405,7 +423,8 @@ async function readOneInvoice(file,idx,total){
    const lines=txt.split(/\n+/).map(s=>s.trim()).filter(Boolean);
    const pos=lines.findIndex(s=>/FATTURA\s+NUMERO/i.test(s));
    const candidates=(pos>=0?lines.slice(pos+1,pos+7):lines);
-   const customer=candidates.find(s=>/^[A-ZÀ-Ü][A-ZÀ-Ü0-9 &'.,-]{4,55}$/.test(s)&&!/^(VIA|P\.?IVA|CODICE|DESCRIZIONE|QUANTITÀ|TOTALE|SUBTOTALE|IMPOSTE)/i.test(s));
+   const customer=candidates.find(s=>/(S\.P\.A|S\.R\.L|SPA|SRL|SAS|SNC|LTD|GMBH|LLC|INC|ENTERTAINMENT|MUSIC)/i.test(s)&&!/^(VIA|P\.?IVA|CODICE|DESCRIZIONE)/i.test(s))
+    ||candidates.find(s=>/^[A-ZÀ-Ü][A-ZÀ-Ü0-9 &'.,-]{5,65}$/.test(s)&&!/^(VIA|P\.?IVA|CODICE|DESCRIZIONE|QUANTITÀ|TOTALE|SUBTOTALE|IMPOSTE)/i.test(s));
    if(customer)d.who=customer.trim();
   }
   const moneyFromLine=(line)=>{
