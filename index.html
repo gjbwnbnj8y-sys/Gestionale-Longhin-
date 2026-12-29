@@ -49,7 +49,7 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
  </div>
 </div>
 
-<header><div class="brand"><img src="icon-192.png" alt="Logo G Gestionale"><div><h1>Gestionale</h1><p>Archivio locale sul dispositivo · versione 13.4 · lettore Numbers e controlli fatture</p></div></div></header>
+<header><div class="brand"><img src="icon-192.png" alt="Logo G Gestionale"><div><h1>Gestionale</h1><p>Archivio locale sul dispositivo · versione 13.4.1.1 · correzione lettura Numbers</p></div></div></header>
 <nav id="tabs">
 <button class="active" data-page="home">Riepilogo</button><button data-page="mov">Movimenti</button><button data-page="fatt">Fatture</button><button data-page="scad">Scadenze</button><button data-page="backup">Dati e backup</button>
 </nav>
@@ -498,9 +498,10 @@ function extractInvoiceAmounts(text,d){
 async function readOneInvoice(file,idx,total){
  const name=file.name.toLowerCase();
  let txt='',d=null,kind='';
+ // Stato lettura Numbers dichiarato fuori dal ramo: serve anche nel riepilogo finale.
+ let directNumbersText='',directTotals={base:0,vat:0,amount:0,verified:false},directReadError='',directTablesCount=0;
  if(name.endsWith('.numbers')){
   kind='Numbers · lettura diretta + OCR';
-  let directNumbersText='',directTotals={base:0,vat:0,amount:0,verified:false},directReadError='',directTablesCount=0;
   try{
    const directResult=await readNumbersDirect(file);
    directNumbersText=directResult.text; directTablesCount=directResult.tablesCount;
