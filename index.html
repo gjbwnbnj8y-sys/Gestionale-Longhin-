@@ -7,8 +7,8 @@
 <link rel="icon" href="icon-192.png" type="image/png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Longhin Finanze">
-<title>Longhin – Gestione finanze</title>
+<meta name="apple-mobile-web-app-title" content="Gestionale">
+<title>Gestionale</title>
 <style>
 :root{--navy:#172554;--blue:#2563eb;--bg:#f3f5f9;--card:#fff;--muted:#64748b;--line:#e2e8f0;--green:#15803d;--red:#b91c1c}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:#0f172a;font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
@@ -42,14 +42,14 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
 <div id="authGate" style="position:fixed;inset:0;z-index:9999;background:#172554;color:white;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center">
  <div style="width:100%;max-width:360px">
   <div style="font-size:58px;margin-bottom:16px">🔐</div>
-  <h1 style="font-size:25px;margin:0 0 8px">Longhin protetto</h1>
+  <h1 style="font-size:25px;margin:0 0 8px">Gestionale protetto</h1>
   <p id="authMessage" style="color:#cbd5e1;line-height:1.5">Configura l'accesso biometrico del tuo iPhone.</p>
   <button id="authButton" style="width:100%;border:0;border-radius:12px;padding:15px;background:#60a5fa;color:#10214f;font-size:16px;font-weight:800;margin-top:18px">Attiva Face ID</button>
   <p style="font-size:11px;color:#cbd5e1;margin-top:16px">L'autenticazione è gestita da iOS. Se il dispositivo lo consente, potrebbe essere richiesto il codice iPhone come alternativa.</p>
  </div>
 </div>
 
-<header><div class="brand"><img src="icon-192.png" alt="Logo G Longhin"><div><h1>Longhin · Gestione finanze</h1><p>Archivio locale sul dispositivo · versione 13 · fatture e riepilogo aggiornati</p></div></div></header>
+<header><div class="brand"><img src="icon-192.png" alt="Logo G Longhin"><div><h1>Gestionale</h1><p>Archivio locale sul dispositivo · versione 13 · fatture e riepilogo aggiornati</p></div></div></header>
 <nav id="tabs">
 <button class="active" data-page="home">Riepilogo</button><button data-page="mov">Movimenti</button><button data-page="fatt">Fatture</button><button data-page="scad">Scadenze</button><button data-page="backup">Dati e backup</button>
 </nav>
@@ -71,10 +71,10 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
 <div class="card"><h3>Registra un movimento</h3>
 <div class="row"><div><label>Data</label><input id="mdate" type="date"></div><div><label>Importo (€)</label><input id="mamount" type="number" step="0.01" placeholder="0,00"></div></div>
 <label>Descrizione</label><input id="mdesc" placeholder="Es. Carburante, incasso cliente…">
-<div class="row"><div><label>Tipo</label><select id="mtype"><option value="out">Uscita</option><option value="in">Entrata</option></select></div><div><label>Ambito</label><select id="mscope"><option>Autonoleggio Longhin</option><option>Personale</option></select></div></div>
+<div class="row"><div><label>Tipo</label><select id="mtype"><option value="out">Uscita</option><option value="in">Entrata</option></select></div><div><label>Ambito</label><select id="mscope"><option>Attività</option><option>Personale</option></select></div></div>
 <div class="row"><div><label>Categoria</label><select id="mcat"><option>Carburante</option><option>Manutenzione auto</option><option>Assicurazioni</option><option>Pedaggi e parcheggi</option><option>Commissioni</option><option>Incassi clienti</option><option>Spesa alimentare</option><option>Casa e utenze</option><option>Trasporti</option><option>Altro</option></select></div><div><label>Conto</label><select id="maccount"><option>Intesa Sanpaolo</option><option>Contanti</option><option>Altro</option></select></div></div>
 <button class="primary" id="addMove">Salva movimento</button></div>
-<div class="card"><h3>Elenco movimenti</h3><label>Filtra per ambito</label><select id="filterScope"><option value="">Tutti</option><option>Autonoleggio Longhin</option><option>Personale</option></select><div id="moves"></div></div>
+<div class="card"><h3>Elenco movimenti</h3><label>Filtra per ambito</label><select id="filterScope"><option value="">Tutti</option><option>Attività</option><option>Personale</option></select><div id="moves"></div></div>
 <div class="card"><h3>Importa screenshot Intesa Sanpaolo</h3>
 <p class="sub">L'immagine viene elaborata sul dispositivo. Al primo utilizzo il motore OCR e il modello italiano vengono scaricati da internet; lo screenshot non viene caricato su un server.</p>
 <label>Seleziona uno screenshot dalla galleria</label><input type="file" id="bankImage" accept="image/*">
@@ -111,14 +111,17 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
 <p class="sub">Per impostare gli avvisi nel Calendario Apple, tocca “Aggiungi al Calendario” su una scadenza e conferma l’importazione del file su iPhone. Gli avvisi sono impostati 7 giorni prima e alle 09:00 del giorno stesso.</p><div class="card"><h3>Scadenze da gestire</h3><div id="dues" class="empty">Nessuna scadenza registrata.</div></div>
 </section>
 <section id="backup" class="page">
-<h2>Dati e backup</h2><div class="card"><h3>Salva una copia su File</h3><p class="sub">Tocca il pulsante: su iPhone si apre il menu Condividi. Scegli “Salva su File” e poi iCloud Drive → Longhin Gestionale. Il backup contiene movimenti, fatture e scadenze.</p><button class="primary" id="export">Backup · Salva su File</button><p class="sub" id="backupStatus" aria-live="polite">Il backup viene creato solo quando premi il pulsante.</p></div>
+<h2>Dati e backup</h2><div class="card"><h3>Salva una copia su File</h3><p class="sub">Tocca il pulsante: su iPhone si apre il menu Condividi. Scegli “Salva su File” e poi iCloud Drive → Gestionale. Il backup contiene movimenti, fatture e scadenze.</p><button class="primary" id="export">Backup · Salva su File</button><p class="sub" id="backupStatus" aria-live="polite">Il backup viene creato solo quando premi il pulsante.</p></div>
 <div class="card"><h3>Ripristina backup</h3><input type="file" id="restorefile" accept=".json,application/json"><button class="secondary" id="restore">Ripristina dati</button></div>
 <div class="card"><h3>Privacy e limiti della prova</h3><p class="sub">Questa versione non si collega direttamente a Intesa Sanpaolo, non invia dati online e include una prima funzione OCR sperimentale per screenshot; il motore e il modello italiano vengono scaricati al primo uso. Non include notifiche push o sincronizzazione tra dispositivi. I dati restano nel browser locale. Per evitare perdite, esporta spesso il backup.</p></div>
 </section>
-</main><footer>Longhin Finanze · dati salvati localmente sul dispositivo</footer>
+</main><footer>Gestionale · dati salvati localmente sul dispositivo</footer>
 <script>
 const KEY='longhin_finance_v1';
 let db=JSON.parse(localStorage.getItem(KEY)||'{"moves":[],"invoices":[],"dues":[]}');
+// Migrazione innocua delle etichette: conserva tutti i movimenti e le fatture già salvati.
+(db.moves||[]).forEach(x=>{if(x.scope==='Autonoleggio Longhin')x.scope='Attività'});
+(db.invoices||[]).forEach(x=>{if(x.scope==='Autonoleggio Longhin')x.scope='Attività'});
 const $=id=>document.getElementById(id);
 const euro=n=>new Intl.NumberFormat('it-IT',{style:'currency',currency:'EUR'}).format(Number(n)||0);
 const today=()=>new Date().toISOString().slice(0,10);
@@ -327,6 +330,41 @@ function parseTotalsFromLines(text){
   amount:find(/\btotale\b/i,/sub.?totale|imponibile/i)
  };
 }
+
+function parseLabeledAmount(line){
+ const s=String(line||'').replace(/[€]/g,' ').replace(/\s+/g,' ').trim();
+ const matches=[...s.matchAll(/(?:^|[^\d])(\d{1,3}(?:[.]\d{3})*,\d{2}|\d+,\d{2})(?=$|[^\d])/g)];
+ if(!matches.length)return 0;
+ const raw=matches[matches.length-1][1];
+ return parseMoneyStrict(raw);
+}
+function parseTotalsFromAllEvidence(texts){
+ const all=(Array.isArray(texts)?texts:[texts]).filter(Boolean).join('\n');
+ const lines=all.split(/\n+/).map(s=>s.replace(/\s+/g,' ').trim()).filter(Boolean);
+ const pick=(patterns,exclude)=>{
+  const found=[];
+  for(let i=0;i<lines.length;i++){
+   const line=lines[i];
+   if(patterns.test(line)&&!(exclude&&exclude.test(line))){
+    let n=parseLabeledAmount(line);
+    if(!n&&i+1<lines.length)n=parseLabeledAmount(lines[i+1]);
+    if(n>0)found.push(n);
+   }
+  }
+  if(!found.length)return 0;
+  const counts=new Map();found.forEach(v=>counts.set(v,(counts.get(v)||0)+1));
+  return [...counts.entries()].sort((a,b)=>b[1]-a[1])[0][0];
+ };
+ const base=pick(/sub.?totale|imponibile/i,/iva|imposte/i);
+ const vat=pick(/imposte|iva\b/i);
+ const amount=pick(/\btotale\b/i,/sub.?totale|imponibile/i);
+ const arithmetic=base>0&&vat>0?Math.round((base+vat)*100)/100:0;
+ const agrees=!!(arithmetic&&amount&&Math.abs(arithmetic-amount)<.011);
+ // Accept explicit, clearly labeled amounts only when arithmetic reconciles.
+ if(agrees)return {base,vat,amount:arithmetic,verified:true};
+ // If all three labels are independently found but disagree, do not auto-fill.
+ return {base:0,vat:0,amount:0,verified:false};
+}
 function parseTotalsConsensus(ocrRuns){
  const parsed=ocrRuns.map(parseTotalsFromLines);
  const vote=key=>{
@@ -397,9 +435,9 @@ async function readOneInvoice(file,idx,total){
   await ensureOCR();
   const fullRuns=await readNumbersFullPage(blob);
   txt=fullRuns.join('\\n');
+  const cropResults=[];
   try{
    const crops=await makeInvoiceOcrCrops(blob);
-   const cropResults=[];
    for(const crop of crops){
     for(const lang of ['ita+eng','eng']){
      const rr=await Tesseract.recognize(crop,lang,{tessedit_pageseg_mode:'6',preserve_interword_spaces:'1'});
@@ -411,11 +449,17 @@ async function readOneInvoice(file,idx,total){
   let totalsResult={texts:[],confidence:[]};
   try{totalsResult=await readNumbersTotalsCrop(blob);txt+='\\n'+totalsResult.texts.join('\\n');}catch(e){console.warn('OCR totale fattura:',e);}
   d=parseInvoiceText(txt);
+  // Unisci OCR pagina intera, ritagli e letture della zona importi.
+  // La versione precedente usava solo i ritagli finali: se il riepilogo era fuori
+  // da quell'area, lasciava vuoti campi che il testo OCR aveva già riconosciuto.
+  const evidence=[...fullRuns,...(typeof cropResults!=='undefined'?cropResults:[]),...(totalsResult.texts||[]),txt];
+  const extracted=parseTotalsFromAllEvidence(evidence);
   const consensus=parseTotalsConsensus(totalsResult.texts||[]);
-  d.base=consensus.base||0;
-  d.vat=consensus.vat||0;
-  d.amount=consensus.amount||0;
-  d.ocrNeedsCheck=consensus.needsCheck;
+  const finalTotals=extracted.verified?extracted:consensus;
+  d.base=finalTotals.base||0;
+  d.vat=finalTotals.vat||0;
+  d.amount=finalTotals.amount||0;
+  d.ocrNeedsCheck=!finalTotals.base||!finalTotals.vat||!finalTotals.amount;
   // Numbers preview layouts often print the invoice number and customer without labels.
   const flat=txt.replace(/\s+/g,' ');
   if(!d.num){const m=flat.match(/FATTURA\s+NUMERO\s*[:.]?\s*([A-Z0-9\/-]+)/i);if(m)d.num=m[1];}
@@ -543,7 +587,7 @@ window.setInvoiceStatus=id=>{
      if(!confirm('Vuoi aggiungere automaticamente anche il movimento al riepilogo? Se hai già registrato questo incasso/pagamento nei Movimenti, scegli Annulla e verifica prima.')){
        sel.value=x.status;return;
      }
-     db.moves.push({id:Date.now(),date,desc:(x.type==='Emessa'?'Incasso fattura ':'Pagamento fattura ')+(x.num||x.who),amount:Number(x.amount),type:kind,scope:x.scope||'Autonoleggio Longhin',cat:x.type==='Emessa'?'Incassi clienti':'Altro',account:'Fattura',invoiceId:x.id});
+     db.moves.push({id:Date.now(),date,desc:(x.type==='Emessa'?'Incasso fattura ':'Pagamento fattura ')+(x.num||x.who),amount:Number(x.amount),type:kind,scope:x.scope||'Attività',cat:x.type==='Emessa'?'Incassi clienti':'Altro',account:'Fattura',invoiceId:x.id});
      x.summaryLinked=true;
    }
    x.paidDate=date;
@@ -578,7 +622,7 @@ window.addDueToCalendar=id=>{
  const description='Scadenza gestionale Longhin'+(x.amount?'\\nImporto: '+euro(x.amount):'');
  const uid=(globalThis.crypto?.randomUUID?.()||('longhin-'+Date.now()+'-'+Math.random().toString(16).slice(2)))+'@longhin-gestionale';
  const stamp=new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'');
- const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Longhin Gestionale//Scadenze//IT','CALSCALE:GREGORIAN','METHOD:PUBLISH','BEGIN:VEVENT','UID:'+uid,'DTSTAMP:'+stamp,'DTSTART:'+start,'DTEND:'+end,'SUMMARY:'+icsEscape(title),'DESCRIPTION:'+icsEscape(description),'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEscape(title+' - tra 7 giorni'),'TRIGGER:-P7D','END:VALARM','BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEscape(title+' - oggi'),'TRIGGER:PT0M','END:VALARM','END:VEVENT','END:VCALENDAR'];
+ const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Gestionale//Scadenze//IT','CALSCALE:GREGORIAN','METHOD:PUBLISH','BEGIN:VEVENT','UID:'+uid,'DTSTAMP:'+stamp,'DTSTART:'+start,'DTEND:'+end,'SUMMARY:'+icsEscape(title),'DESCRIPTION:'+icsEscape(description),'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEscape(title+' - tra 7 giorni'),'TRIGGER:-P7D','END:VALARM','BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEscape(title+' - oggi'),'TRIGGER:PT0M','END:VALARM','END:VEVENT','END:VCALENDAR'];
  const blob=new Blob([lines.join('\r\n')+'\r\n'],{type:'text/calendar;charset=utf-8'});
  const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='scadenza-longhin-'+compact+'.ics';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
  alert('File calendario creato. Aprilo da File su iPhone e scegli Aggiungi per inserirlo in Calendario.');
@@ -591,7 +635,7 @@ $('export').onclick=()=>{
  // Su iPhone/iPad il foglio di condivisione permette di scegliere “Salva su File”.
  if(navigator.share && (!navigator.canShare || navigator.canShare({files:[file]}))){
    status.textContent='Apertura del menu di condivisione…';
-   navigator.share({files:[file],title:'Backup Gestionale Longhin',text:'Backup dei dati del Gestionale Longhin'}).then(()=>{
+   navigator.share({files:[file],title:'Backup Gestionale',text:'Backup dei dati del Gestionale'}).then(()=>{
      status.textContent='Menu di condivisione aperto. Scegli “Salva su File” per conservarlo in iCloud Drive.';
    }).catch(err=>{
      if(err && err.name==='AbortError'){status.textContent='Operazione annullata: nessun backup è stato salvato.';return;}
@@ -605,7 +649,7 @@ function downloadBackup(file,status){
  status.textContent='Download avviato. Se il menu di condivisione non è disponibile, apri il file scaricato e salvalo in File.';
 }
 $('restore').onclick=()=>{let f=$('restorefile').files[0];if(!f)return alert('Seleziona un file JSON.');let r=new FileReader();r.onload=()=>{try{let d=JSON.parse(r.result);if(!d.moves||!d.invoices||!d.dues)throw 0;if(confirm('Il ripristino sostituirà i dati attuali. Continuare?')){db=d;save();alert('Backup ripristinato.')}}catch(e){alert('File di backup non valido.')}};r.readAsText(f)};
-$('importCsv').onclick=()=>{let f=$('csvfile').files[0];if(!f)return alert('Seleziona un CSV.');let r=new FileReader();r.onload=()=>{let lines=r.result.split(/\r?\n/).filter(Boolean);let count=0;for(let i=1;i<lines.length;i++){let p=lines[i].split(/[;,]/).map(s=>s.trim().replace(/^"|"$/g,''));if(p.length<3)continue;let date=p[0],desc=p[1],raw=p[2].replace(/\./g,'').replace(',','.');let amount=Number(raw);if(!date||!desc||!Number.isFinite(amount)||!amount)continue;let exists=db.moves.some(x=>x.date===date&&x.desc===desc&&x.amount===Math.abs(amount));if(exists)continue;db.moves.push({id:Date.now()+i,date,desc,amount:Math.abs(amount),type:amount<0?'out':'in',scope:'Autonoleggio Longhin',cat:'Altro',account:'Intesa Sanpaolo'});count++}save();alert('Importati '+count+' movimenti. Controlla che colonne e segno degli importi siano corretti.')};r.readAsText(f,'utf-8')};
+$('importCsv').onclick=()=>{let f=$('csvfile').files[0];if(!f)return alert('Seleziona un CSV.');let r=new FileReader();r.onload=()=>{let lines=r.result.split(/\r?\n/).filter(Boolean);let count=0;for(let i=1;i<lines.length;i++){let p=lines[i].split(/[;,]/).map(s=>s.trim().replace(/^"|"$/g,''));if(p.length<3)continue;let date=p[0],desc=p[1],raw=p[2].replace(/\./g,'').replace(',','.');let amount=Number(raw);if(!date||!desc||!Number.isFinite(amount)||!amount)continue;let exists=db.moves.some(x=>x.date===date&&x.desc===desc&&x.amount===Math.abs(amount));if(exists)continue;db.moves.push({id:Date.now()+i,date,desc,amount:Math.abs(amount),type:amount<0?'out':'in',scope:'Attività',cat:'Altro',account:'Intesa Sanpaolo'});count++}save();alert('Importati '+count+' movimenti. Controlla che colonne e segno degli importi siano corretti.')};r.readAsText(f,'utf-8')};
 // OCR locale con lettura per colonne e righe: non crea movimenti se descrizione/importo non sono associabili.
 const OCR_CDN='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
 let lastOcrLines=[];
@@ -710,7 +754,7 @@ function parseOcrLayout(lines,width,height){
 }
 function renderOcrCandidates(found){
  if(!found.length){$('ocrCandidates').innerHTML='<p class="empty">Non ho trovato movimenti completi e sicuri. Non ho importato nulla: verifica il testo OCR o prova uno screenshot meno ritagliato e più nitido.</p>';return;}
- $('ocrCandidates').innerHTML='<h3>Proposte da verificare – non ancora salvate</h3><p class="sub">Gli importi vengono accettati solo se riconosciuti come righe numeriche separate nella colonna destra. Le descrizioni possono occupare più righe. Controlla ogni proposta prima di confermare.</p>'+found.map((x,i)=>`<div class="card"><label>Descrizione</label><input id="ocd${i}" value="${esc(x.desc)}"><div class="row"><div><label>Data</label><input id="oct${i}" type="date" value="${x.date}"></div><div><label>Importo (€)</label><input id="oca${i}" type="number" step="0.01" value="${x.amount}"></div></div><div class="row"><div><label>Tipo</label><select id="ocy${i}"><option value="out" ${x.type==='out'?'selected':''}>Uscita</option><option value="in" ${x.type==='in'?'selected':''}>Entrata</option></select></div><div><label>Categoria</label><select id="occ${i}">${['Carburante','Manutenzione auto','Assicurazioni','Pedaggi e parcheggi','Commissioni','Incassi clienti','Spesa alimentare','Casa e utenze','Trasporti','Altro'].map(c=>`<option ${c===x.cat?'selected':''}>${c}</option>`).join('')}</select></div></div><label>Ambito</label><select id="ocs${i}"><option>Autonoleggio Longhin</option><option>Personale</option></select><p class="sub">Testo importo letto: ${esc(x.source)}${x.signMissing?" · Segno non letto: verifica entrata/uscita.":""}</p></div>`).join('')+`<button class="primary" id="confirmOcr">Conferma e importa ${found.length} movimenti</button>`;
+ $('ocrCandidates').innerHTML='<h3>Proposte da verificare – non ancora salvate</h3><p class="sub">Gli importi vengono accettati solo se riconosciuti come righe numeriche separate nella colonna destra. Le descrizioni possono occupare più righe. Controlla ogni proposta prima di confermare.</p>'+found.map((x,i)=>`<div class="card"><label>Descrizione</label><input id="ocd${i}" value="${esc(x.desc)}"><div class="row"><div><label>Data</label><input id="oct${i}" type="date" value="${x.date}"></div><div><label>Importo (€)</label><input id="oca${i}" type="number" step="0.01" value="${x.amount}"></div></div><div class="row"><div><label>Tipo</label><select id="ocy${i}"><option value="out" ${x.type==='out'?'selected':''}>Uscita</option><option value="in" ${x.type==='in'?'selected':''}>Entrata</option></select></div><div><label>Categoria</label><select id="occ${i}">${['Carburante','Manutenzione auto','Assicurazioni','Pedaggi e parcheggi','Commissioni','Incassi clienti','Spesa alimentare','Casa e utenze','Trasporti','Altro'].map(c=>`<option ${c===x.cat?'selected':''}>${c}</option>`).join('')}</select></div></div><label>Ambito</label><select id="ocs${i}"><option>Attività</option><option>Personale</option></select><p class="sub">Testo importo letto: ${esc(x.source)}${x.signMissing?" · Segno non letto: verifica entrata/uscita.":""}</p></div>`).join('')+`<button class="primary" id="confirmOcr">Conferma e importa ${found.length} movimenti</button>`;
  $('confirmOcr').onclick=()=>{let added=0;found.forEach((x,i)=>{const desc=$('ocd'+i).value.trim(),date=$('oct'+i).value,amount=Number($('oca'+i).value),type=$('ocy'+i).value;if(!desc||!date||!Number.isFinite(amount)||amount<=0)return;const duplicate=db.moves.some(m=>m.date===date&&m.desc.toLowerCase()===desc.toLowerCase()&&m.amount===amount&&m.type===type);if(duplicate)return;db.moves.push({id:Date.now()+i,date,desc,amount,type,scope:$('ocs'+i).value,cat:$('occ'+i).value,account:'Intesa Sanpaolo'});added++;});save();alert('Importati '+added+' movimenti. Controlla il riepilogo.');$('ocrCandidates').innerHTML='';};
 }
 $('parseOcr').onclick=()=>{if(lastOcrLines.length){getImageDimensions($('bankImage').files[0]).then(d=>parseOcrLayout(lastOcrLines,d.width,d.height));}else $('ocrCandidates').innerHTML='<p class="empty">Per estrarre i movimenti seleziona e leggi nuovamente lo screenshot.</p>';};
@@ -726,7 +770,7 @@ async function registerBiometric(){
  if(!hasBiometricSupport())throw new Error('Face ID tramite Safari richiede un indirizzo HTTPS e un iPhone compatibile. Apri il gestionale in Safari aggiornato.');
  const userId=rand(16);
  const cred=await navigator.credentials.create({publicKey:{
-  challenge:rand(),rp:{name:'Longhin Gestione Finanze',id:location.hostname},
+  challenge:rand(),rp:{name:'Gestionale',id:location.hostname},
   user:{id:userId,name:'utente-longhin',displayName:'Utente Longhin'},
   pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],
   authenticatorSelection:{authenticatorAttachment:'platform',userVerification:'required',residentKey:'preferred'},

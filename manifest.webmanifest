@@ -1,6 +1,6 @@
 {
-  "name": "Longhin - Gestione Finanze",
-  "short_name": "Longhin",
+  "name": "Gestionale",
+  "short_name": "Gestionale",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
