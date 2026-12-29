@@ -212,6 +212,59 @@ async function ensureOCR(){
  if(window.Tesseract)return;
  await new Promise((ok,no)=>{const s=document.createElement('script');s.src=OCR_CDN;s.onload=ok;s.onerror=()=>no(new Error('Motore OCR non disponibile.'));document.head.appendChild(s);});
 }
+
+function makeInvoiceOcrCrops(blob){
+ return new Promise((resolve,reject)=>{
+  const img=new Image(),url=URL.createObjectURL(blob);
+  img.onload=()=>{
+   const w=img.naturalWidth,h=img.naturalHeight;
+   const make=(x,y,cw,ch,scale=3)=>{
+    const c=document.createElement('canvas');c.width=Math.round(cw*scale);c.height=Math.round(ch*scale);
+    const ctx=c.getContext('2d',{willReadFrequently:true});
+    ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);
+    ctx.drawImage(img,x,y,cw,ch,0,0,c.width,c.height);
+    const id=ctx.getImageData(0,0,c.width,c.height),p=id.data;
+    for(let i=0;i<p.length;i+=4){const g=(p[i]*0.299+p[i+1]*0.587+p[i+2]*0.114);const v=g>175?255:(g<135?0:g);p[i]=p[i+1]=p[i+2]=v;}
+    ctx.putImageData(id,0,0);return c;
+   };
+   // La fascia inferiore contiene normalmente imponibile, IVA e totale.
+   const crops=[make(0,Math.floor(h*0.52),w,Math.floor(h*0.34),3),make(0,Math.floor(h*0.42),w,Math.floor(h*0.48),2)];
+   URL.revokeObjectURL(url);resolve(crops);
+  };
+  img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('Anteprima Numbers non leggibile.'));};
+  img.src=url;
+ });
+}
+function parseItalianMoneyToken(raw){
+ if(!raw)return 0;
+ let s=raw.replace(/[€\s]/g,'').replace(/[Oo]/g,'0').replace(/[Il]/g,'1');
+ if(s.includes(',')&&s.includes('.'))s=s.replace(/\./g,'').replace(',','.');
+ else if(s.includes(','))s=s.replace(',','.');
+ else if((s.match(/\./g)||[]).length>1)s=s.replace(/\./g,'');
+ let n=Number(s);
+ if(Number.isFinite(n)&&!/[.,]/.test(s)&&Math.abs(n)>=100)n=n/100;
+ return Number.isFinite(n)?Math.abs(n):0;
+}
+function extractInvoiceAmounts(text,d){
+ const lines=text.split(/\n+/).map(s=>s.trim()).filter(Boolean);
+ const pick=(re)=>{
+  for(let i=lines.length-1;i>=0;i--){
+   if(re.test(lines[i])){
+    const ms=[...lines[i].matchAll(/(?:€\s*)?([0-9OoIl][0-9OoIl.,]*)/g)];
+    if(ms.length)return parseItalianMoneyToken(ms[ms.length-1][1]);
+   }
+  }
+  return 0;
+ };
+ const base=pick(/sub.?totale|imponibile/i);
+ const vat=pick(/imposte|iva\b/i);
+ let total=pick(/totale/i);
+ if(base>0)d.base=base;
+ if(vat>0)d.vat=vat;
+ if(base>0&&vat>0)d.amount=Math.round((base+vat)*100)/100;
+ else if(total>0)d.amount=total;
+ return d;
+}
 async function readOneInvoice(file,idx,total){
  const name=file.name.toLowerCase();
  let txt='',d=null,kind='';
@@ -219,9 +272,19 @@ async function readOneInvoice(file,idx,total){
   kind='Numbers · OCR anteprima';
   const blob=await readNumbersPreview(file);
   await ensureOCR();
-  const result=await Tesseract.recognize(blob,'ita');
-  txt=result.data.text||'';
+  const fullResult=await Tesseract.recognize(blob,'ita');
+  txt=fullResult.data.text||'';
+  try{
+   const crops=await makeInvoiceOcrCrops(blob);
+   const cropResults=[];
+   for(const crop of crops){
+    const rr=await Tesseract.recognize(crop,'ita',{tessedit_pageseg_mode:'6'});
+    cropResults.push(rr.data.text||'');
+   }
+   txt+='\\n'+cropResults.join('\\n');
+  }catch(e){console.warn('OCR ritaglio fattura:',e);}
   d=parseInvoiceText(txt);
+  d=extractInvoiceAmounts(txt,d);
   // Numbers preview layouts often print the invoice number and customer without labels.
   const flat=txt.replace(/\s+/g,' ');
   if(!d.num){const m=flat.match(/FATTURA\s+NUMERO\s*[:.]?\s*([A-Z0-9\/-]+)/i);if(m)d.num=m[1];}
