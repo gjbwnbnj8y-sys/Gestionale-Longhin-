@@ -51,7 +51,7 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
   <p style="font-size:11px;color:#cbd5e1;margin-top:16px">Face ID è la modalità rapida. La password principale resta il metodo alternativo.</p>
  </div></div>
 
-<header><div class="brand"><img src="icon-192.png" alt="Logo G Gestionale"><div><h1>Gestionale</h1><p>Archivio locale sul dispositivo · versione 13.5.1 · Face ID e sicurezza AES-256-GCM</p></div></div></header>
+<header><div class="brand"><img src="icon-192.png" alt="Logo G Gestionale"><div><h1>Gestionale</h1><p>Archivio locale sul dispositivo · versione 13.6.7 · Face ID e sicurezza AES-256-GCM</p></div></div></header>
 <nav id="tabs">
 <button class="active" data-page="home">Riepilogo</button><button data-page="mov">Movimenti</button><button data-page="fatt">Fatture</button><button data-page="scad">Scadenze</button><button data-page="backup">Dati e backup</button>
 </nav>
@@ -159,32 +159,35 @@ $('addInvoice').onclick=()=>{if(!$('fwho').value.trim()||!Number($('famount').va
 // Lettura locale fatture: immagini con Tesseract; PDF con PDF.js + Tesseract sulla prima pagina.
 
 function extractInvoiceCounterparty(text){
- const lines=String(text||'').replace(/\u00a0/g,' ').split(/\n+/).map(s=>s.replace(/\s+/g,' ').trim()).filter(Boolean);
- const bad=/^(?:via\b|viale\b|piazza\b|corso\b|p\.?\s*iva\b|c\.?\s*f\.?\b|codice\b|descrizione\b|quantit[aà]\b|prezzo\b|importo\b|totale\b|subtotale\b|imposte\b|iva\b|fattura\b|numero\b|data\b|iban\b|modalit[aà]\b|scadenze?\b|pagamento\b|cliente\s*\/\s*fornitore\b)/i;
+ // Normalizza anche i separatori letterali prodotti da alcune esportazioni Numbers/OCR.
+ const normalized=String(text||'').replace(/\u00a0/g,' ').replace(/\\r\\n|\\n|\\r/g,'\n').replace(/\\t/g,' ');
+ const lines=normalized.split(/[\n\r]+/).flatMap(s=>s.split(/\s+\|\s+/)).map(s=>s.replace(/\s+/g,' ').trim()).filter(Boolean);
+ const forbidden=/\b(?:descrizione|quantit[aà]|prezzo|subtotale|imponibile|aliquota|codice\s+articolo|codice\s+prodotto|totale\s+iva|riepilogo\s+iva|beni\s+e\s+servizi)\b/i;
+ const badStart=/^(?:via\b|viale\b|piazza\b|corso\b|p\.?\s*iva\b|c\.?\s*f\.?\b|codice\b|descrizione\b|quantit[aà]\b|prezzo\b|importo\b|totale\b|subtotale\b|imposte\b|iva\b|fattura\b|numero\b|data\b|iban\b|modalit[aà]\b|scadenze?\b|pagamento\b|cliente\s*\/\s*fornitore\b|x46axnr\b)/i;
  const isCandidate=s=>{
-  if(!s||s.length<3||s.length>90||bad.test(s))return false;
+  if(!s||s.length<3||s.length>90||badStart.test(s)||forbidden.test(s))return false;
   if(/\b(?:P\.?\s*IVA|C\.?\s*F\.?|IBAN|TEL(?:EFONO)?|EMAIL)\b/i.test(s))return false;
-  if(/\d{5,}/.test(s))return false;
-  if((s.match(/\|/g)||[]).length>=1)return false;
-  if(/\b(?:descrizione|quantit[aà]|prezzo|totale|subtotale|imponibile|aliquota)\b/i.test(s))return false;
+  if(/\d{5,}/.test(s)||/[|;]/.test(s))return false;
+  if(/^[\d\s.,:/_-]+$/.test(s))return false;
   return /[A-Za-zÀ-ÿ]/.test(s);
  };
- const labels=[
-  /(?:cessionario\s*\/?\s*committente|cliente|destinatario)\s*[:\-]\s*(.+)$/i,
+ const explicit=[
+  /(?:cessionario\s*\/?\s*committente|cliente|destinatario|intestatario)\s*[:\-]\s*(.+)$/i,
   /(?:fornitore|cedente\s*\/?\s*prestatore)\s*[:\-]\s*(.+)$/i
  ];
- for(const re of labels){
+ // Prima prova i campi esplicitamente etichettati; non dedurre il soggetto da una riga di tabella.
+ for(const re of explicit){
   for(let i=0;i<lines.length;i++){
    const m=lines[i].match(re);
    if(m){
-    let value=m[1].trim().replace(/\s+(?:P\.?\s*IVA|C\.?\s*F\.?|codice fiscale)\b.*$/i,'').trim();
-    if(isCandidate(value))return value;
+    const same=m[1].replace(/\s+(?:P\.?\s*IVA|C\.?\s*F\.?|codice fiscale)\b.*$/i,'').trim();
+    if(isCandidate(same))return same;
     for(let j=i+1;j<Math.min(lines.length,i+4);j++){
      const next=lines[j].replace(/\s+(?:P\.?\s*IVA|C\.?\s*F\.?|codice fiscale)\b.*$/i,'').trim();
      if(isCandidate(next))return next;
     }
    }
-   if(/^(?:cessionario\s*\/?\s*committente|cliente|destinatario|fornitore|cedente\s*\/?\s*prestatore)\s*:?$/i.test(lines[i])){
+   if(/^(?:cessionario\s*\/?\s*committente|cliente|destinatario|intestatario|fornitore|cedente\s*\/?\s*prestatore)\s*:?$/i.test(lines[i])){
     for(let j=i+1;j<Math.min(lines.length,i+4);j++){
      const next=lines[j].replace(/\s+(?:P\.?\s*IVA|C\.?\s*F\.?|codice fiscale)\b.*$/i,'').trim();
      if(isCandidate(next))return next;
@@ -192,11 +195,14 @@ function extractInvoiceCounterparty(text){
    }
   }
  }
- // Fallback conservativo: solo ragione sociale isolata nell'intestazione, prima delle tabelle.
- const stop=lines.findIndex(s=>/^(?:descrizione|dettaglio|beni\s+e\s+servizi|quantit[aà]|riepilogo\s+iva|dati\s+pagamento)\b/i.test(s));
- const header=lines.slice(0,stop<0?Math.min(lines.length,12):stop);
- const legal=header.find(s=>isCandidate(s)&&/\b(?:S\.?\s*R\.?\s*L\.?S?\.?|S\.?\s*P\.?\s*A\.?|S\.?\s*A\.?\s*S\.?|S\.?\s*N\.?\s*C\.?|LTD|GMBH|LLC|INC)\b/i.test(s));
- return legal||'';
+ // Fallback: ragione sociale isolata nell'intestazione, prima dell'inizio delle righe di dettaglio.
+ const stop=lines.findIndex(s=>/^(?:descrizione|dettaglio|beni\s+e\s+servizi|quantit[aà]|riepilogo\s+iva|dati\s+pagamento|codice\s+articolo)\b/i.test(s)||forbidden.test(s));
+ const header=lines.slice(0,stop<0?Math.min(lines.length,18):stop);
+ const legalRe=/\b(?:S\.?\s*R\.?\s*L\.?S?\.?|S\.?\s*P\.?\s*A\.?|S\.?\s*A\.?\s*S\.?|S\.?\s*N\.?\s*C\.?|LTD|GMBH|LLC|INC|PLC)\b/i;
+ const legal=header.find(s=>isCandidate(s)&&legalRe.test(s));
+ if(legal)return legal;
+ // Ultimo fallback solo per nominativi chiaramente etichettati, altrimenti campo vuoto.
+ return '';
 }
 
 function parseInvoiceText(txt){
@@ -549,7 +555,7 @@ async function readOneInvoice(file,idx,total){
   const blob=await readNumbersPreview(file);
   await ensureOCR();
   const fullRuns=await readNumbersFullPage(blob);
-  txt=[directNumbersText,...fullRuns].filter(Boolean).join('\\n');
+  txt=[directNumbersText,...fullRuns].filter(Boolean).join('\n');
   const cropResults=[];
   try{
    const crops=await makeInvoiceOcrCrops(blob);
@@ -559,10 +565,10 @@ async function readOneInvoice(file,idx,total){
      cropResults.push(rr.data.text||'');
     }
    }
-   txt+='\\n'+cropResults.join('\\n');
+   txt+='\\n'+cropResults.join('\n');
   }catch(e){console.warn('OCR ritaglio fattura:',e);}
   let totalsResult={texts:[],confidence:[]};
-  try{totalsResult=await readNumbersTotalsCrop(blob);txt+='\\n'+totalsResult.texts.join('\\n');}catch(e){console.warn('OCR totale fattura:',e);}
+  try{totalsResult=await readNumbersTotalsCrop(blob);txt+='\\n'+totalsResult.texts.join('\n');}catch(e){console.warn('OCR totale fattura:',e);}
   d=parseInvoiceText(txt);
   // Unisci OCR pagina intera, ritagli e letture della zona importi.
   // La versione precedente usava solo i ritagli finali: se il riepilogo era fuori
