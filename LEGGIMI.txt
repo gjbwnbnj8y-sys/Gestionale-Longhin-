@@ -9,3 +9,5 @@ La build mostra se la lettura strutturata è riuscita e quante tabelle ha trovat
 LIMITAZIONE DI VERIFICA: in questo ambiente non è stato possibile eseguire il browser contro il CDN e validare l’estrazione sui quattro file Numbers originali. Questa è quindi una build diagnostica, NON una versione certificata per registrare automaticamente gli importi. Conservare il backup prima di aggiornare GitHub. Non cancella né migra il localStorage.
 
 Nome app e titolo: Gestionale.
+
+13.4.2: corretto il parser quando l OCR elimina la virgola decimale (es. 3.41500). I campi vengono compilati solo se imponibile + IVA = totale.

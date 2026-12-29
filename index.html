@@ -49,7 +49,7 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
  </div>
 </div>
 
-<header><div class="brand"><img src="icon-192.png" alt="Logo G Gestionale"><div><h1>Gestionale</h1><p>Archivio locale sul dispositivo · versione 13.4.1.1 · correzione lettura Numbers</p></div></div></header>
+<header><div class="brand"><img src="icon-192.png" alt="Logo G Gestionale"><div><h1>Gestionale</h1><p>Archivio locale sul dispositivo · versione 13.4.2 · correzione importi OCR</p></div></div></header>
 <nav id="tabs">
 <button class="active" data-page="home">Riepilogo</button><button data-page="mov">Movimenti</button><button data-page="fatt">Fatture</button><button data-page="scad">Scadenze</button><button data-page="backup">Dati e backup</button>
 </nav>
@@ -367,9 +367,13 @@ async function readNumbersFullPage(blob){
 function parseMoneyStrict(raw){
  if(!raw)return 0;
  let s=String(raw).replace(/[€\s]/g,'').replace(/[Oo]/g,'0').replace(/[Il|]/g,'1');
- // Only accept conventional Italian/European decimal notation; avoid guessing missing commas.
- if(!/^-?\d{1,3}(?:[.]\d{3})*,\d{2}$/.test(s)&&!/^-?\d+,\d{2}$/.test(s))return 0;
- s=s.replace(/\./g,'').replace(',','.');
+ // L'OCR può perdere la virgola: 3.41500 = 3.415,00.
+ const droppedComma=s.match(/^(-?)(\d{1,3}(?:\.\d{3})+)(\d{2})$/);
+ if(droppedComma)s=droppedComma[1]+droppedComma[2].replace(/\./g,'')+'.'+droppedComma[3];
+ else {
+  if(!/^-?\d{1,3}(?:[.]\d{3})*,\d{2}$/.test(s)&&!/^-?\d+,\d{2}$/.test(s))return 0;
+  s=s.replace(/\./g,'').replace(',','.');
+ }
  const n=Number(s);
  return Number.isFinite(n)?Math.abs(n):0;
 }
@@ -402,7 +406,7 @@ function parseTotalsFromLines(text){
 
 function parseLabeledAmount(line){
  const s=String(line||'').replace(/[€]/g,' ').replace(/\s+/g,' ').trim();
- const matches=[...s.matchAll(/(?:^|[^\d])(\d{1,3}(?:[.]\d{3})*,\d{2}|\d+,\d{2})(?=$|[^\d])/g)];
+ const matches=[...s.matchAll(/(?:^|[^\d])(\d{1,3}(?:[.]\d{3})*,\d{2}|\d+,\d{2}|\d{1,3}(?:\.\d{3})+\d{2})(?=$|[^\d])/g)];
  if(!matches.length)return 0;
  const raw=matches[matches.length-1][1];
  return parseMoneyStrict(raw);
