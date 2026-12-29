@@ -1,4 +1,4 @@
-GESTIONALE 13.6 - FATTURE DA PAGARE
-Aggiunta sezione separata per fatture passive/fornitori, campi fornitore, numero, date, imponibile, IVA, totale IVA inclusa, scadenza e stato pagamento. Scadenza esportabile in Calendario Apple tramite file ICS con avvisi 7 giorni prima e il giorno stesso alle 09:00.
-Dati mantenuti nel database cifrato AES-256-GCM esistente. La struttura accetta anche archivi precedenti senza payables e li aggiorna senza perdere i dati.
-LIMITAZIONE OFFLINE: questa build non contiene ancora tutte le librerie e i modelli OCR/PDF/Excel/Numbers; alcune letture documentali necessitano della connessione al primo uso. Non dichiarare il supporto OCR completamente offline.
+GESTIONALE 13.6.1 - CORREZIONE LETTURA FATTURE PASSIVE
+La lettura delle fatture PDF prova prima l'estrazione del testo incorporato tramite PDF.js, mantenendo le righe in base alle coordinate del PDF. Il parser passivo riconosce separatamente intestazione fornitore, numero dopo FATTURA nr., data documento, scadenza nella sezione SCADENZE e riepilogo imponibile/IVA. Se imponibile e IVA sono leggibili, il totale viene controllato aritmeticamente. L'OCR resta fallback per PDF scannerizzati e immagini; in quei casi il controllo umano resta necessario.
+La fattura di test FB LUXURY DRIVER SRLS n. 139/2026 deve produrre imponibile 90,00, IVA 9,00, totale 99,00 e scadenza 19/12/2026.
+Le librerie esterne non sono ancora tutte incluse localmente: questa versione non certifica OCR/PDF/Excel/Numbers completamente offline.

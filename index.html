@@ -109,7 +109,7 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
 <label>Carica fattura da pagare (PDF, foto, Excel o Numbers)</label>
 <input id="payableFile" type="file" accept="application/pdf,image/*,.xlsx,.xls,.numbers">
 <button class="primary" id="readPayable">Leggi fattura da pagare</button>
-<p class="sub" id="payableReadStatus">La lettura avviene sul dispositivo, usando i motori disponibili.</p>
+<p class="sub" id="payableReadStatus">La lettura prova prima a estrarre il testo nativo dei PDF; usa OCR solo se necessario. Controlla sempre i dati prima di confermare.</p>
 <div id="payableReview" hidden>
 <div class="row"><div><label>Fornitore a cui devi pagare</label><input id="pwho"></div><div><label>Numero fattura</label><input id="pnum"></div></div>
 <div class="row"><div><label>Data fattura</label><input id="pdate" type="date"></div><div><label>Scadenza pagamento</label><input id="pdue" type="date"></div></div>
@@ -712,19 +712,98 @@ window.addDueToCalendar=id=>{
 };
 
 
+
+async function extractPdfTextLocal(file){
+ if(!window.pdfjsLib)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';s.onload=ok;s.onerror=()=>no(new Error('Lettore PDF non disponibile.'));document.head.appendChild(s);});
+ pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+ const pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise,all=[];
+ for(let p=1;p<=pdf.numPages;p++){
+  const page=await pdf.getPage(p),tc=await page.getTextContent();
+  const items=tc.items.filter(x=>x.str&&x.str.trim()).map(x=>({text:x.str.trim(),x:x.transform[4],y:x.transform[5]})).sort((a,b)=>Math.abs(b.y-a.y)>2?b.y-a.y:a.x-b.x);
+  const rows=[];
+  for(const it of items){let row=rows.find(r=>Math.abs(r.y-it.y)<2.5);if(!row)rows.push(row={y:it.y,items:[]});row.items.push(it);}
+  rows.sort((a,b)=>b.y-a.y);
+  all.push(rows.map(r=>r.items.sort((a,b)=>a.x-b.x).map(x=>x.text).join(' ').replace(/\s+/g,' ').trim()).join('\n'));
+ }
+ return all.join('\n');
+}
+function parsePayableInvoiceText(text){
+ const lines=String(text||'').replace(/\u00a0/g,' ').split(/\n+/).map(s=>s.replace(/\s+/g,' ').trim()).filter(Boolean);
+ const flat=lines.join(' ');
+ const money=s=>{
+  if(!s)return 0;let v=String(s).replace(/[€\s]/g,'').replace(/[^\d,.-]/g,'');
+  if(v.includes(',')&&v.includes('.'))v=v.replace(/\./g,'').replace(',','.');
+  else if(v.includes(','))v=v.replace(',','.');
+  else if((v.match(/\./g)||[]).length>1)v=v.replace(/\./g,'');
+  const n=Number(v);return Number.isFinite(n)?Math.round(n*100)/100:0;
+ };
+ // Numero fattura: vincolato all'etichetta "FATTURA nr." o equivalente.
+ let num='';
+ for(const line of lines){const m=line.match(/\bFATTURA\s*(?:N(?:R|UM(?:ERO)?)?\.?|#)\s*[:.]?\s*([A-Z0-9][A-Z0-9./_-]{0,30})/i);if(m){num=m[1].replace(/[.,;]$/,'');break;}}
+ // Data documento separata dalla scadenza pagamento.
+ let date='';const dm=flat.match(/\bFATTURA\s*(?:N(?:R|UM(?:ERO)?)?\.?|#)\s*[A-Z0-9][A-Z0-9./_-]{0,30}\s+del\s+(\d{1,2})[\/.-](\d{1,2})[\/.-](20\d{2})/i);
+ if(dm)date=`${dm[3]}-${dm[2].padStart(2,'0')}-${dm[1].padStart(2,'0')}`;
+ if(!date){const m=flat.match(/\bdata\s+(?:fattura|documento)\s*[:\-]?\s*(\d{1,2})[\/.-](\d{1,2})[\/.-](20\d{2})/i);if(m)date=`${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;}
+ // Il fornitore è il soggetto in intestazione, prima dell'indirizzo e della sezione DESTINATARIO.
+ let who='';
+ const recipientIndex=lines.findIndex(x=>/DESTINATARIO|CLIENTE|SPETT\.LE/i.test(x));
+ const header=lines.slice(0,Math.min(recipientIndex<0?8:recipientIndex,10));
+ const legal=/\b(SRLS?|S\.R\.L\.S?\.?|SPA|S\.P\.A\.?|SAS|S\.A\.S\.?|SNC|S\.N\.C\.?|DITTA|SOCIETA)\b/i;
+ const blocked=/^(FATTURA|P\.?\s*IVA|C\.?\s*F\.?|VIA\b|VIALE\b|PIAZZA\b|CORSO\b|TEL\b|EMAIL\b|CODICE\b|DESTINATARIO\b|CLIENTE\b)/i;
+ const candidates=header.filter(x=>legal.test(x)&&!blocked.test(x)&&x.length<100);
+ if(candidates.length)who=candidates[0].replace(/^\[|\]$/g,'').trim();
+ if(!who){const first=header.find(x=>!blocked.test(x)&&/[A-ZÀ-Ü]{3}/.test(x)&&x.length<75);if(first)who=first;}
+ // Imponibile e IVA solo dalle righe del riepilogo IVA.
+ let base=0,vat=0;
+ const vatIdx=lines.findIndex(x=>/RIEPILOGO\s+IVA/i.test(x));
+ if(vatIdx>=0){
+  for(const line of lines.slice(vatIdx,vatIdx+8)){
+   if(/imponibile/i.test(line)){const vals=[...line.matchAll(/(?:€\s*)?(\d[\d.,]*)/g)].map(m=>money(m[1]));if(vals.length)base=vals[vals.length-1];}
+   if(/imposte|iva\b/i.test(line)&&!/totale\s+iva/i.test(line)){const vals=[...line.matchAll(/(?:€\s*)?(\d[\d.,]*)/g)].map(m=>money(m[1]));if(vals.length)vat=vals[vals.length-1];}
+  }
+  if(!base||!vat){
+   const summaryLine=lines.slice(vatIdx,vatIdx+5).find(x=>/\b10\s*%|\b22\s*%|\b4\s*%|\b5\s*%/.test(x)&&(/\d[\d.,]*.*\d[\d.,]*/.test(x)));
+   if(summaryLine){const vals=[...summaryLine.matchAll(/(?:€\s*)?(\d[\d.,]*)/g)].map(m=>money(m[1]));if(vals.length>=2){base=base||vals[vals.length-2];vat=vat||vals[vals.length-1];}}
+  }
+ }
+ // Totale: priorità all'importo conclusivo del riepilogo, non al primo importo incontrato.
+ let amount=0;
+ const totalIdx=lines.findIndex((x,i)=>i>=(vatIdx>=0?vatIdx:0)&&/^\s*(?:TOTALE(?:\s+FATTURA)?|TOTALE\s+DOCUMENTO)\b/i.test(x));
+ if(totalIdx>=0){for(let i=totalIdx;i<Math.min(lines.length,totalIdx+5);i++){const vals=[...lines[i].matchAll(/(?:€\s*)?(\d[\d.,]*)/g)].map(m=>money(m[1]));if(vals.length){amount=vals[vals.length-1];break;}}}
+ // Alcuni PDF impaginano il totale finale senza etichetta, dopo il riepilogo.
+ if(!amount&&base>0&&vat>=0)amount=Math.round((base+vat)*100)/100;
+ // Verifica aritmetica: se imponibile e IVA sono leggibili, il totale deve coincidere.
+ if(base>0&&vat>=0){const sum=Math.round((base+vat)*100)/100;if(amount&&Math.abs(sum-amount)>0.02)amount=sum;}
+ // Scadenza: leggere esclusivamente la sezione SCADENZE / MODALITA' DI PAGAMENTO.
+ let dueDate='';const scadIdx=lines.findIndex(x=>/SCADENZE|SCADENZA\s+PAGAMENTO/i.test(x));
+ if(scadIdx>=0){for(const line of lines.slice(scadIdx,Math.min(lines.length,scadIdx+5))){const m=line.match(/(\d{1,2})[\/.-](\d{1,2})[\/.-](20\d{2})\s*:/);if(m){dueDate=`${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;break;}}}
+ return {who,num,date:date||today(),dueDate,amount,base,vat,source:'pdf-text',verified:!!(who&&num&&amount>0&&(base+vat>0?Math.abs(base+vat-amount)<=0.02:true))};
+}
+async function readPayableFile(file){
+ const name=file.name.toLowerCase();
+ if(name.endsWith('.pdf')||file.type==='application/pdf'){
+  const text=await extractPdfTextLocal(file);
+  if(text.trim().length>40){const d=parsePayableInvoiceText(text);return {d,txt:text,kind:'PDF · testo incorporato',error:d.verified?'':'Alcuni campi non sono stati verificati: controlla il documento.'};}
+ }
+ const result=await readOneInvoice(file,0,1);
+ const d=parsePayableInvoiceText(result.txt||'');
+ // Per OCR generico, non sostituire i campi con valori peggiori; mantieni solo ciò che è supportato.
+ return {d:{who:d.who||result.d?.who||'',num:d.num||result.d?.num||'',date:d.date||result.d?.date||today(),dueDate:d.dueDate||'',amount:d.amount||result.d?.amount||0,base:d.base||result.d?.base||0,vat:d.vat||result.d?.vat||0},txt:result.txt||'',kind:result.kind||'OCR',error:result.error||'Controlla tutti i campi prima di salvare.'};
+}
+
 // Fatture passive: archivio separato dalle fatture emesse/ricevute già presenti.
 let currentPayableRead=null;
 $('readPayable').onclick=async()=>{
  const file=$('payableFile').files[0];if(!file)return alert('Seleziona una fattura.');
  const btn=$('readPayable');btn.disabled=true;$('payableReview').hidden=true;$('payableReadStatus').textContent='Lettura in corso sul dispositivo…';
  try{
-  const result=await readOneInvoice(file,0,1);
+  const result=await readPayableFile(file);
   currentPayableRead=result;
   const d=result.d||{};
   $('pwho').value=d.who||'';$('pnum').value=d.num||'';$('pdate').value=d.date||today();$('pdue').value=d.dueDate||'';
   $('pamount').value=d.amount||'';$('pbase').value=d.base||'';$('pvat').value=d.vat||'';$('pstatus').value='Da pagare';$('pocr').value=result.txt||'';
   $('payableReview').hidden=false;
-  $('payableReadStatus').textContent='Lettura completata ('+result.kind+'). Verifica con attenzione fornitore, totale e scadenza: la scadenza potrebbe non essere presente o non essere riconosciuta.';
+  $('payableReadStatus').textContent='Lettura completata ('+result.kind+'). Verifica con attenzione fornitore, numero, totale e scadenza: la scadenza potrebbe non essere presente o non essere riconosciuta.';
  }catch(e){$('payableReadStatus').textContent='Lettura non riuscita: '+(e.message||e);alert('Non sono riuscito a leggere la fattura. Puoi comunque inserire i dati manualmente nei campi dopo aver riprovato.');$('payableReview').hidden=false;$('pdate').value=today();}
  finally{btn.disabled=false;}
 };
