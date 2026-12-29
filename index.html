@@ -86,8 +86,8 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
 <section id="fatt" class="page">
 <h2>Fatture</h2>
 <div class="card"><h3>Carica una fattura</h3>
-<p class="sub">Seleziona una fattura PDF o un'immagine. Il gestionale prova a leggere i dati sul dispositivo e prepara una bozza modificabile: controlla sempre i valori prima di salvarla.</p>
-<label>Seleziona file fattura (PDF, JPG, PNG)</label><input id="invoiceFile" type="file" accept="application/pdf,image/*">
+<p class="sub">Seleziona una fattura PDF, un'immagine, un file Excel oppure un documento Numbers. PDF e immagini vengono letti con OCR; Excel viene letto direttamente. Per Numbers il gestionale ti guida nell'esportazione in Excel tramite l'app Numbers. I documenti vengono elaborati sul dispositivo.</p>
+<label>Seleziona file fattura (PDF, immagini, Excel, Numbers)</label><input id="invoiceFile" type="file" accept="application/pdf,image/*,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,.xls,application/vnd.ms-excel,.numbers,application/vnd.apple.numbers">
 <button class="primary" id="readInvoice">Leggi fattura</button><p class="sub" id="invoiceOcrStatus">Nessun file selezionato.</p>
 <div id="invoiceOcrReview" hidden><div class="sub">Controlla i dati riconosciuti e correggili se necessario.</div><div class="row"><div><label>Numero fattura</label><input id="ifnum"></div><div><label>Data fattura</label><input id="ifdate" type="date"></div></div>
 <label>Cliente / Fornitore</label><input id="ifwho">
@@ -166,10 +166,58 @@ function parseInvoiceText(txt){
  const nameM=flat.match(/(?:cliente|destinatario|cedente\s*prestatore|fornitore|intestatario)\s*[:\-]?\s*([A-ZÀ-Ü][A-ZÀ-Üa-zà-ü0-9 '&.-]{3,55})/i);
  return {num:numM?numM[1]:'',date,who:nameM?nameM[1].trim():'',amount:total,base,vat};
 }
+async function loadSheetJS(){
+ if(window.XLSX)return;
+ await new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';s.onload=ok;s.onerror=()=>no(new Error('Libreria Excel non disponibile. Controlla la connessione.'));document.head.appendChild(s);});
+}
+function invoiceFieldsFromText(txt){
+ const d=parseInvoiceText(txt);
+ const flat=txt.replace(/\u00a0/g,' ').replace(/\s+/g,' ');
+ const money=(label)=>{
+  const re=new RegExp(label+'[^\\d-]{0,20}(-?\\d[\\d., ]*)','i'),m=flat.match(re);
+  if(!m)return 0;let v=m[1].trim().replace(/\s/g,'');
+  if(v.includes(',')&&v.includes('.'))v=v.replace(/\./g,'').replace(',','.');
+  else if(v.includes(','))v=v.replace(',','.');
+  const n=Number(v);return Number.isFinite(n)?Math.abs(n):0;
+ };
+ if(!d.amount)d.amount=money('totale(?:\\s+(?:fattura|documento|da pagare))?');
+ if(!d.base)d.base=money('imponibile');
+ if(!d.vat)d.vat=money('(?:iva|imposta)');
+ const nm=flat.match(/(?:fornitore|cedente\\s*prestatore|cliente|destinatario)\\s*[:\\-]?\\s*([^\\n|;]{3,70})/i);
+ if(!d.who&&nm)d.who=nm[1].trim();
+ return d;
+}
+function showInvoiceReview(txt,d){
+ $('ifnum').value=d.num||'';$('ifdate').value=d.date||'';$('ifwho').value=d.who||'';
+ $('ifamount').value=d.amount||'';$('ifbase').value=d.base||'';$('ifvat').value=d.vat||'';
+ $('invoiceOcrText').value=txt;$('invoiceOcrReview').hidden=false;
+}
 $('readInvoice').onclick=async()=>{
  const f=$('invoiceFile').files[0];if(!f)return alert('Seleziona prima una fattura.');
  $('readInvoice').disabled=true;$('invoiceOcrStatus').textContent='Lettura del documento sul dispositivo…';
  try{
+  const fname=f.name.toLowerCase();
+  if(fname.endsWith('.numbers')){
+   $('invoiceOcrStatus').textContent='Per leggere questo documento, esportalo prima da Numbers in formato Excel.';
+   alert('Per convertire il documento: aprilo in Numbers, tocca … (Altro) → Esporta → Excel, salva il file in File/iCloud Drive e poi seleziona qui il file .xlsx. Il gestionale leggerà automaticamente il foglio Excel.');
+   return;
+  }
+  if(fname.endsWith('.xlsx')||fname.endsWith('.xls')||f.type.includes('spreadsheet')||f.type==='application/vnd.ms-excel'){
+   $('invoiceOcrStatus').textContent='Lettura del foglio Excel…';
+   await loadSheetJS();
+   const wb=XLSX.read(await f.arrayBuffer(),{type:'array',cellDates:true});
+   const chunks=[];
+   wb.SheetNames.forEach(name=>{
+    const ws=wb.Sheets[name];
+    chunks.push('FOGLIO: '+name);
+    chunks.push(XLSX.utils.sheet_to_csv(ws,{FS:' | ',RS:'\\n',blankrows:false}));
+   });
+   const txt=chunks.join('\\n');
+   const d=invoiceFieldsFromText(txt);
+   showInvoiceReview(txt,d);
+   $('invoiceOcrStatus').textContent='File Excel letto. Controlla i dati riconosciuti e correggili prima di salvare.';
+   return;
+  }
   if(!window.Tesseract){await new Promise((ok,no)=>{let sc=document.createElement('script');sc.src=OCR_CDN;sc.onload=ok;sc.onerror=no;document.head.appendChild(sc)})}
   let image;
   if(f.type==='application/pdf'||f.name.toLowerCase().endsWith('.pdf')){
@@ -179,8 +227,8 @@ $('readInvoice').onclick=async()=>{
   }else{image=f;}
   const result=await Tesseract.recognize(image,'ita',{logger:m=>{if(m.status==='recognizing text')$('invoiceOcrStatus').textContent='Lettura OCR: '+Math.round((m.progress||0)*100)+'%'}});
   const txt=result.data.text||'';const d=parseInvoiceText(txt);
-  $('ifnum').value=d.num;$('ifdate').value=d.date;$('ifwho').value=d.who;$('ifamount').value=d.amount||'';$('ifbase').value=d.base||'';$('ifvat').value=d.vat||'';$('invoiceOcrText').value=txt;
-  $('invoiceOcrReview').hidden=false;$('invoiceOcrStatus').textContent='Lettura completata. Verifica e correggi i campi prima di confermare.';
+  showInvoiceReview(txt,d);
+  $('invoiceOcrStatus').textContent='Lettura completata. Verifica e correggi i campi prima di confermare.';
  }catch(e){console.error(e);$('invoiceOcrStatus').textContent='Non sono riuscito a leggere il file. Puoi inserire la fattura manualmente.';alert('Lettura non riuscita. Prova con un PDF testuale o una scansione più nitida.')}
  finally{$('readInvoice').disabled=false}
 };
