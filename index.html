@@ -132,7 +132,7 @@ function renderMoves(){let arr=[...db.moves].filter(x=>!$('filterScope').value||
 window.del=(kind,id)=>{if(confirm('Eliminare questo elemento?')){db[kind]=db[kind].filter(x=>x.id!==id);save()}};
 function syncInvoiceStatusOptions(){const emessa=$('ftype').value==='Emessa';const current=$('fstatus').value;$('fstatus').innerHTML=emessa?'<option>Da incassare</option><option>Incassata</option>':'<option>Da pagare</option><option>Pagata</option>';$('fstatus').value=(emessa?['Da incassare','Incassata']:['Da pagare','Pagata']).includes(current)?current:(emessa?'Da incassare':'Da pagare')}
 $('ftype').onchange=syncInvoiceStatusOptions;syncInvoiceStatusOptions();
-$('addInvoice').onclick=()=>{if(!$('fwho').value.trim()||!Number($('famount').value))return alert('Inserisci soggetto e importo.');db.invoices.push({id:Date.now(),num:$('fnum').value,amount:Number($('famount').value),who:$('fwho').value.trim(),type:$('ftype').value,status:$('fstatus').value,date:$('fdate').value});$('fnum').value='';$('famount').value='';$('fwho').value='';save()};
+$('addInvoice').onclick=()=>{if(!$('fwho').value.trim()||!Number($('famount').value))return alert('Inserisci soggetto e importo.');const candidate={num:$('fnum').value,amount:Number($('famount').value),who:$('fwho').value.trim(),type:$('ftype').value,date:$('fdate').value||today()};if(findInvoiceDuplicate(candidate))return alert('Questa fattura risulta già presente nell’archivio. Non è stata aggiunta una seconda volta.');db.invoices.push({id:Date.now(),...candidate,status:$('fstatus').value});$('fnum').value='';$('famount').value='';$('fwho').value='';save()};
 // Lettura locale fatture: immagini con Tesseract; PDF con PDF.js + Tesseract sulla prima pagina.
 function parseInvoiceText(txt){
  const raw=txt.replace(/\u00a0/g,' ');
@@ -236,21 +236,30 @@ function makeInvoiceOcrCrops(blob){
  });
 }
 
+
 async function readNumbersTotalsCrop(blob){
  const img=new Image(),url=URL.createObjectURL(blob);
  try{
   await new Promise((ok,no)=>{img.onload=ok;img.onerror=no;img.src=url;});
   const w=img.naturalWidth,hh=img.naturalHeight;
-  // Crop the right-hand totals column in the lower invoice area, excluding the line-item table.
-  const x=Math.floor(w*0.43),y=Math.floor(hh*0.65),cw=Math.floor(w*0.38),ch=Math.floor(hh*0.17);
-  const c=document.createElement('canvas');c.width=cw*6;c.height=ch*6;
+  // Zona dei tre importi nella parte bassa a destra della fattura.
+  const x=Math.floor(w*.40),y=Math.floor(hh*.675),cw=Math.floor(w*.40),ch=Math.floor(hh*.14);
+  const c=document.createElement('canvas');c.width=cw*7;c.height=ch*7;
   const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);
   ctx.drawImage(img,x,y,cw,ch,0,0,c.width,c.height);
-  const im=ctx.getImageData(0,0,c.width,c.height),p=im.data;
-  for(let i=0;i<p.length;i+=4){const g=.299*p[i]+.587*p[i+1]+.114*p[i+2];const v=g>180?255:(g<145?0:g);p[i]=p[i+1]=p[i+2]=v;}
-  ctx.putImageData(im,0,0);
-  const rr=await Tesseract.recognize(c,'ita',{tessedit_pageseg_mode:'6'});
-  return rr.data.text||'';
+  const original=ctx.getImageData(0,0,c.width,c.height);
+  const gray=document.createElement('canvas');gray.width=c.width;gray.height=c.height;
+  const gx=gray.getContext('2d');gx.putImageData(original,0,0);
+  const bw=document.createElement('canvas');bw.width=c.width;bw.height=c.height;
+  const bx=bw.getContext('2d');bx.putImageData(original,0,0);
+  const pix=bx.getImageData(0,0,bw.width,bw.height),p=pix.data;
+  for(let i=0;i<p.length;i+=4){const g=.299*p[i]+.587*p[i+1]+.114*p[i+2];const v=g>165?255:0;p[i]=p[i+1]=p[i+2]=v;}
+  bx.putImageData(pix,0,0);
+  // Due letture indipendenti, una in scala di grigi e una binarizzata.
+  const a=await Tesseract.recognize(gray,'ita',{tessedit_pageseg_mode:'6'});
+  const b=await Tesseract.recognize(bw,'ita',{tessedit_pageseg_mode:'6'});
+  const c2=await Tesseract.recognize(gray,'ita',{tessedit_pageseg_mode:'11'});
+  return {texts:[a.data.text||'',b.data.text||'',c2.data.text||''],confidence:[a.data.confidence||0,b.data.confidence||0,c2.data.confidence||0]};
  } finally {URL.revokeObjectURL(url);}
 }
 function parseTotalsFromLines(text){
@@ -265,6 +274,31 @@ function parseTotalsFromLines(text){
   return 0;
  };
  return {base:get(/sub.?totale|imponibile/i),vat:get(/imposte|iva\b/i),amount:get(/^totale\b/i)};
+}
+
+function parseTotalsConsensus(ocrRuns){
+ const parsed=ocrRuns.map(t=>parseTotalsFromLines(t));
+ const vote=key=>{
+  const vals=parsed.map(x=>Number(x[key]||0)).filter(x=>x>0);
+  if(!vals.length)return 0;
+  const counts=new Map();vals.forEach(v=>counts.set(v,(counts.get(v)||0)+1));
+  const ranked=[...counts.entries()].sort((a,b)=>b[1]-a[1]);
+  return ranked[0][1]>=2?ranked[0][0]:(vals.length===1?vals[0]:0);
+ };
+ const base=vote('base'),vat=vote('vat'),amount=vote('amount');
+ const arithmetic=base>0&&vat>0?Math.round((base+vat)*100)/100:0;
+ const consistent=!!(arithmetic&&amount&&Math.abs(arithmetic-amount)<.011);
+ return {base,vat,amount:consistent?arithmetic:(arithmetic&&!amount?arithmetic:0),consistent,needsCheck:!consistent};
+}
+function invoiceDuplicateKey(x){
+ const norm=s=>String(s||'').trim().toLowerCase().replace(/\s+/g,'').replace(/[.,]/g,'');
+ const num=norm(x.num),who=norm(x.who),date=String(x.date||'').slice(0,10),type=norm(x.type);
+ const amount=Math.round(Number(x.amount||0)*100);
+ return [num,who,date,type,amount].join('|');
+}
+function findInvoiceDuplicate(candidate){
+ const key=invoiceDuplicateKey(candidate);
+ return (db.invoices||[]).find(x=>invoiceDuplicateKey(x)===key);
 }
 function parseItalianMoneyToken(raw){
  if(!raw)return 0;
@@ -314,15 +348,15 @@ async function readOneInvoice(file,idx,total){
    }
    txt+='\\n'+cropResults.join('\\n');
   }catch(e){console.warn('OCR ritaglio fattura:',e);}
-  let totalsText='';
-  try{totalsText=await readNumbersTotalsCrop(blob);if(totalsText)txt+='\\n'+totalsText;}catch(e){console.warn('OCR totale fattura:',e);}
+  let totalsResult={texts:[],confidence:[]};
+  try{totalsResult=await readNumbersTotalsCrop(blob);txt+='\\n'+totalsResult.texts.join('\\n');}catch(e){console.warn('OCR totale fattura:',e);}
   d=parseInvoiceText(txt);
-  d=extractInvoiceAmounts(txt,d);
-  const preciseTotals=parseTotalsFromLines(totalsText);
-  if(preciseTotals.base>0)d.base=preciseTotals.base;
-  if(preciseTotals.vat>0)d.vat=preciseTotals.vat;
-  if(preciseTotals.amount>0)d.amount=preciseTotals.amount;
-  if(d.base>0&&d.vat>0)d.amount=Math.round((d.base+d.vat)*100)/100;
+  const consensus=parseTotalsConsensus(totalsResult.texts||[]);
+  if(consensus.base>0)d.base=consensus.base;
+  if(consensus.vat>0)d.vat=consensus.vat;
+  if(consensus.amount>0)d.amount=consensus.amount;
+  if(consensus.needsCheck){d.amount=0;d.base=0;d.vat=0;}
+  d.ocrNeedsCheck=consensus.needsCheck;
   // Numbers preview layouts often print the invoice number and customer without labels.
   const flat=txt.replace(/\s+/g,' ');
   if(!d.num){const m=flat.match(/FATTURA\s+NUMERO\s*[:.]?\s*([A-Z0-9\/-]+)/i);if(m)d.num=m[1];}
@@ -377,7 +411,7 @@ async function readOneInvoice(file,idx,total){
   const result=await Tesseract.recognize(image,'ita');
   txt=result.data.text||'';d=parseInvoiceText(txt);
  }
- return {fileName:file.name,kind,txt,d:d||{},type:'Emessa',error:(!d||(!d.amount&&!d.who))?'Dati non riconosciuti completamente: verifica o completa i campi.':''};
+ return {fileName:file.name,kind,txt,d:d||{},type:'Emessa',error:(!d||(!d.amount&&!d.who)||d.ocrNeedsCheck)?'Importi da verificare: le letture OCR non concordano. Controlla la fattura originale.':''};
 }
 function renderInvoiceBatch(){
  const root=$('invoiceBatchRows');
@@ -413,19 +447,30 @@ $('saveInvoiceBatch').onclick=()=>{
  const valid=invoiceBatch.filter(x=>x.d.who&&Number(x.d.amount)>0);
  if(!valid.length)return alert('Nessuna fattura completa da salvare. Completa almeno cliente/fornitore e totale.');
  if(valid.length!==invoiceBatch.length&&!confirm(`${valid.length} fatture complete su ${invoiceBatch.length}. Vuoi salvare solo quelle complete?`))return;
- const now=Date.now();
- valid.forEach((x,i)=>{
-  const status=x.type==='Emessa'?'Da incassare':'Da pagare';
-  db.invoices.push({id:now+i,num:String(x.d.num||''),amount:Number(x.d.amount),base:Number(x.d.base)||null,vat:Number(x.d.vat)||null,who:String(x.d.who).trim(),type:x.type,status,date:x.d.date||today(),sourceFile:x.fileName,ocrText:x.txt});
+ const now=Date.now(),seen=new Set(),toSave=[],duplicates=[];
+ valid.forEach(x=>{
+  const candidate={num:String(x.d.num||''),amount:Number(x.d.amount),who:String(x.d.who).trim(),type:x.type,date:x.d.date||today()};
+  const key=invoiceDuplicateKey(candidate);
+  if(findInvoiceDuplicate(candidate)||seen.has(key)){duplicates.push(x.fileName);return;}
+  seen.add(key);toSave.push({x,candidate});
  });
- const n=valid.length;invoiceBatch=[];$('invoiceBatchReview').hidden=true;$('invoiceFile').value='';
- $('invoiceOcrStatus').textContent=`Salvate ${n} fatture nell’archivio.`;
+ if(!toSave.length){alert('Tutte le fatture selezionate risultano già presenti nell’archivio oppure duplicate tra loro. Non è stato aggiunto nulla.');return;}
+ if(duplicates.length&&!confirm(`${duplicates.length} fatture duplicate saranno saltate. Vuoi salvare le ${toSave.length} fatture nuove?`))return;
+ toSave.forEach(({x,candidate},i)=>{
+  const status=x.type==='Emessa'?'Da incassare':'Da pagare';
+  db.invoices.push({id:now+i,...candidate,base:Number(x.d.base)||null,vat:Number(x.d.vat)||null,status,sourceFile:x.fileName,ocrText:x.txt});
+ });
+ const n=toSave.length;invoiceBatch=[];$('invoiceBatchReview').hidden=true;$('invoiceFile').value='';
+ $('invoiceOcrStatus').textContent=`Salvate ${n} fatture nuove. Saltate ${duplicates.length} duplicati.`;
  save();
 };
 $('saveScannedInvoice').onclick=()=>{
  const amount=Number($('ifamount').value);if(!amount||!$('ifwho').value.trim())return alert('Controlla almeno cliente/fornitore e totale fattura.');
- const type=$('iftype').value;const status=type==='Emessa'?'Da incassare':'Da pagare';
- db.invoices.push({id:Date.now(),num:$('ifnum').value.trim(),amount,base:Number($('ifbase').value)||null,vat:Number($('ifvat').value)||null,who:$('ifwho').value.trim(),type,status,date:$('ifdate').value||today(),sourceFile:$('invoiceFile').files[0]?.name||'',ocrText:$('invoiceOcrText').value});
+ const type=$('iftype').value,date=$('ifdate').value||today();
+ const candidate={num:$('ifnum').value.trim(),amount,who:$('ifwho').value.trim(),type,date};
+ if(findInvoiceDuplicate(candidate))return alert('Questa fattura risulta già presente nell’archivio. Non è stata duplicata.');
+ const status=type==='Emessa'?'Da incassare':'Da pagare';
+ db.invoices.push({id:Date.now(),...candidate,base:Number($('ifbase').value)||null,vat:Number($('ifvat').value)||null,status,sourceFile:$('invoiceFile').files[0]?.name||'',ocrText:$('invoiceOcrText').value});
  $('invoiceOcrReview').hidden=true;$('invoiceFile').value='';$('invoiceOcrStatus').textContent='Fattura inserita come non pagata/non incassata. Puoi cambiarne lo stato dall’archivio.';save();
 };
 window.setInvoiceStatus=id=>{
