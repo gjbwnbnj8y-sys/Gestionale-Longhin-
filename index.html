@@ -791,6 +791,24 @@ async function readPayableFile(file){
  return {d:{who:d.who||result.d?.who||'',num:d.num||result.d?.num||'',date:d.date||result.d?.date||today(),dueDate:d.dueDate||'',amount:d.amount||result.d?.amount||0,base:d.base||result.d?.base||0,vat:d.vat||result.d?.vat||0},txt:result.txt||'',kind:result.kind||'OCR',error:result.error||'Controlla tutti i campi prima di salvare.'};
 }
 
+
+async function deliverCalendarFile(blob,filename){
+ const file=new File([blob],filename,{type:'text/calendar;charset=utf-8',lastModified:Date.now()});
+ if(navigator.share&&(!navigator.canShare||navigator.canShare({files:[file]}))){
+  try{await navigator.share({files:[file],title:'Aggiungi scadenza a Calendario',text:'Apri il file e conferma l’aggiunta al Calendario Apple.'});return;}
+  catch(err){if(err&&err.name==='AbortError')return;console.warn('Condivisione calendario non riuscita:',err);}
+ }
+ const url=URL.createObjectURL(blob);
+ const win=window.open(url,'_blank');
+ if(!win){
+  const link=document.createElement('a');link.href=url;link.target='_blank';link.rel='noopener';link.textContent='Apri il file calendario';
+  const box=document.createElement('div');box.style.cssText='position:fixed;z-index:10001;left:16px;right:16px;bottom:20px;padding:18px;background:white;border:1px solid #bbb;border-radius:14px;box-shadow:0 4px 24px #0004;color:#111;text-align:center';
+  const p=document.createElement('p');p.textContent='Safari non ha aperto automaticamente il file. Tocca qui per aprirlo e aggiungerlo al Calendario.';box.append(p,link);
+  const close=document.createElement('button');close.textContent='Chiudi';close.style.marginLeft='18px';close.onclick=()=>box.remove();box.append(close);document.body.append(box);
+ }
+ setTimeout(()=>URL.revokeObjectURL(url),120000);
+}
+
 // Fatture passive: archivio separato dalle fatture emesse/ricevute già presenti.
 let currentPayableRead=null;
 $('readPayable').onclick=async()=>{
@@ -823,15 +841,15 @@ window.setPayableStatus=id=>{
  if(next==='Pagata'){const d=prompt('Data effettiva del pagamento (AAAA-MM-GG):',today());if(d===null)return;if(!/^\d{4}-\d{2}-\d{2}$/.test(d)){alert('Data non valida.');return;}x.paidDate=d;}
  x.status=next;save();
 };
-window.addPayableToCalendar=id=>{
+window.addPayableToCalendar=async id=>{
  const x=db.payables.find(v=>v.id===id);if(!x)return;
  if(!x.dueDate||!/^\d{4}-\d{2}-\d{2}$/.test(x.dueDate))return alert('Questa fattura non ha una scadenza valida.');
  const compact=x.dueDate.replace(/-/g,''),title='Pagamento fattura '+(x.num||'')+' - '+x.who;
  const stamp=new Date().toISOString().replace(/[-:]/g,'').replace(/\.\d{3}/,'');
  const uid='payable-'+x.id+'@Gestionale';
  const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Gestionale//Fatture passive//IT','CALSCALE:GREGORIAN','METHOD:PUBLISH','BEGIN:VEVENT','UID:'+uid,'DTSTAMP:'+stamp,'DTSTART:'+compact+'T090000','DTEND:'+compact+'T093000','SUMMARY:'+icsEscape(title),'DESCRIPTION:'+icsEscape('Importo totale IVA inclusa: '+euro(x.amount)+'\\nFornitore: '+x.who),'BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEscape('Pagamento fattura tra 7 giorni: '+title),'TRIGGER:-P7D','END:VALARM','BEGIN:VALARM','ACTION:DISPLAY','DESCRIPTION:'+icsEscape('Pagamento fattura in scadenza oggi: '+title),'TRIGGER:PT0M','END:VALARM','END:VEVENT','END:VCALENDAR'];
- const blob=new Blob([lines.join('\\r\\n')+'\\r\\n'],{type:'text/calendar;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='pagamento-fattura-'+compact+'.ics';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
- alert('File calendario creato. Aprilo da File su iPhone e scegli Aggiungi per inserirlo in Calendario con gli avvisi.');
+ const blob=new Blob([lines.join('\\r\\n')+'\\r\\n'],{type:'text/calendar;charset=utf-8'});
+ await deliverCalendarFile(blob,'pagamento-fattura-'+compact+'.ics');
 };
 
 $('export').onclick=async()=>{

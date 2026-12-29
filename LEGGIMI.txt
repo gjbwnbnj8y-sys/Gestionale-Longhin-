@@ -2,3 +2,5 @@ GESTIONALE 13.6.1 - CORREZIONE LETTURA FATTURE PASSIVE
 La lettura delle fatture PDF prova prima l'estrazione del testo incorporato tramite PDF.js, mantenendo le righe in base alle coordinate del PDF. Il parser passivo riconosce separatamente intestazione fornitore, numero dopo FATTURA nr., data documento, scadenza nella sezione SCADENZE e riepilogo imponibile/IVA. Se imponibile e IVA sono leggibili, il totale viene controllato aritmeticamente. L'OCR resta fallback per PDF scannerizzati e immagini; in quei casi il controllo umano resta necessario.
 La fattura di test FB LUXURY DRIVER SRLS n. 139/2026 deve produrre imponibile 90,00, IVA 9,00, totale 99,00 e scadenza 19/12/2026.
 Le librerie esterne non sono ancora tutte incluse localmente: questa versione non certifica OCR/PDF/Excel/Numbers completamente offline.
+
+13.6.2: corretto l'invio degli eventi calendario su iPhone: usa il foglio Condividi di iOS per passare il file ICS al Calendario, con fallback apertura del file; non usa piu' il download diretto che Safari PWA puo' bloccare.
