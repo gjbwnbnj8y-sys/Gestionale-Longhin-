@@ -51,7 +51,7 @@ footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
   <p style="font-size:11px;color:#cbd5e1;margin-top:16px">Face ID è la modalità rapida. La password principale resta il metodo alternativo.</p>
  </div></div>
 
-<header><div class="brand"><img src="icon-192.png" alt="Logo G Gestionale"><div><h1>Gestionale</h1><p>Archivio locale sul dispositivo · versione 13.6.7 · Face ID e sicurezza AES-256-GCM</p></div></div></header>
+<header><div class="brand"><img src="icon-192.png" alt="Logo G Gestionale"><div><h1>Gestionale</h1><p>Archivio locale sul dispositivo · versione 13.6.8 · Face ID e sicurezza AES-256-GCM</p></div></div></header>
 <nav id="tabs">
 <button class="active" data-page="home">Riepilogo</button><button data-page="mov">Movimenti</button><button data-page="fatt">Fatture</button><button data-page="scad">Scadenze</button><button data-page="backup">Dati e backup</button>
 </nav>
@@ -158,50 +158,60 @@ $('ftype').onchange=syncInvoiceStatusOptions;syncInvoiceStatusOptions();
 $('addInvoice').onclick=()=>{if(!$('fwho').value.trim()||!Number($('famount').value))return alert('Inserisci soggetto e importo.');const candidate={num:$('fnum').value,amount:Number($('famount').value),who:$('fwho').value.trim(),type:$('ftype').value,date:$('fdate').value||today()};if(findInvoiceDuplicate(candidate))return alert('Questa fattura risulta già presente nell’archivio. Non è stata aggiunta una seconda volta.');db.invoices.push({id:Date.now(),...candidate,status:$('fstatus').value});$('fnum').value='';$('famount').value='';$('fwho').value='';save()};
 // Lettura locale fatture: immagini con Tesseract; PDF con PDF.js + Tesseract sulla prima pagina.
 
-function extractInvoiceCounterparty(text){
- // Normalizza anche i separatori letterali prodotti da alcune esportazioni Numbers/OCR.
+function extractInvoiceCounterparty(text,invoiceType='Emessa'){
  const normalized=String(text||'').replace(/\u00a0/g,' ').replace(/\\r\\n|\\n|\\r/g,'\n').replace(/\\t/g,' ');
  const lines=normalized.split(/[\n\r]+/).flatMap(s=>s.split(/\s+\|\s+/)).map(s=>s.replace(/\s+/g,' ').trim()).filter(Boolean);
- const forbidden=/\b(?:descrizione|quantit[aà]|prezzo|subtotale|imponibile|aliquota|codice\s+articolo|codice\s+prodotto|totale\s+iva|riepilogo\s+iva|beni\s+e\s+servizi)\b/i;
- const badStart=/^(?:via\b|viale\b|piazza\b|corso\b|p\.?\s*iva\b|c\.?\s*f\.?\b|codice\b|descrizione\b|quantit[aà]\b|prezzo\b|importo\b|totale\b|subtotale\b|imposte\b|iva\b|fattura\b|numero\b|data\b|iban\b|modalit[aà]\b|scadenze?\b|pagamento\b|cliente\s*\/\s*fornitore\b|x46axnr\b)/i;
- const isCandidate=s=>{
-  if(!s||s.length<3||s.length>90||badStart.test(s)||forbidden.test(s))return false;
-  if(/\b(?:P\.?\s*IVA|C\.?\s*F\.?|IBAN|TEL(?:EFONO)?|EMAIL)\b/i.test(s))return false;
-  if(/\d{5,}/.test(s)||/[|;]/.test(s))return false;
-  if(/^[\d\s.,:/_-]+$/.test(s))return false;
-  return /[A-Za-zÀ-ÿ]/.test(s);
+ const legalRe=/\b(?:S\.?\s*R\.?\s*L\.?S?\.?|S\.?\s*P\.?\s*A\.?|S\.?\s*A\.?\s*S\.?|S\.?\s*N\.?\s*C\.?|LTD|GMBH|LLC|INC|PLC)\b/i;
+ const bad=/^(?:via\b|viale\b|piazza\b|corso\b|p\.?\s*iva\b|c\.?\s*f\.?\b|codice\b|descrizione\b|quantit[aà]\b|prezzo\b|importo\b|totale\b|subtotale\b|imposte\b|iva\b|fattura\b|numero\b|data\b|iban\b|modalit[aà]\b|scadenze?\b|pagamento\b|cliente\s*\/\s*fornitore\b)/i;
+ const forbidden=/\b(?:descrizione|quantit[aà]|prezzo|subtotale|imponibile|aliquota|codice\s+articolo|codice\s+prodotto|riepilogo\s+iva|beni\s+e\s+servizi)\b/i;
+ const cleanCandidate=s=>{
+  let v=String(s||'').trim();
+  v=v.replace(/^(?:cliente|destinatario|cessionario\s*\/?\s*committente|fornitore|cedente\s*\/?\s*prestatore|intestatario)\s*[:\-]\s*/i,'');
+  v=v.replace(/\s+(?:P\.?\s*IVA|C\.?\s*F\.?|codice fiscale)\b.*$/i,'').trim();
+  if(!v||v.length<3||v.length>90||bad.test(v)||forbidden.test(v))return '';
+  if(/\b(?:P\.?\s*IVA|C\.?\s*F\.?|IBAN|TEL(?:EFONO)?|EMAIL)\b/i.test(v)||/\d{5,}/.test(v)||/[|;]/.test(v))return '';
+  if(!/[A-Za-zÀ-ÿ]/.test(v))return '';
+  return v;
  };
- const explicit=[
-  /(?:cessionario\s*\/?\s*committente|cliente|destinatario|intestatario)\s*[:\-]\s*(.+)$/i,
-  /(?:fornitore|cedente\s*\/?\s*prestatore)\s*[:\-]\s*(.+)$/i
- ];
- // Prima prova i campi esplicitamente etichettati; non dedurre il soggetto da una riga di tabella.
- for(const re of explicit){
+ const findLabel=(patterns)=>{
   for(let i=0;i<lines.length;i++){
-   const m=lines[i].match(re);
-   if(m){
-    const same=m[1].replace(/\s+(?:P\.?\s*IVA|C\.?\s*F\.?|codice fiscale)\b.*$/i,'').trim();
-    if(isCandidate(same))return same;
-    for(let j=i+1;j<Math.min(lines.length,i+4);j++){
-     const next=lines[j].replace(/\s+(?:P\.?\s*IVA|C\.?\s*F\.?|codice fiscale)\b.*$/i,'').trim();
-     if(isCandidate(next))return next;
+   for(const re of patterns){
+    const m=lines[i].match(re);
+    if(m){const same=cleanCandidate(m[1]);if(same)return same;
+     for(let j=i+1;j<Math.min(lines.length,i+4);j++){const next=cleanCandidate(lines[j]);if(next)return next;}
     }
-   }
-   if(/^(?:cessionario\s*\/?\s*committente|cliente|destinatario|intestatario|fornitore|cedente\s*\/?\s*prestatore)\s*:?$/i.test(lines[i])){
-    for(let j=i+1;j<Math.min(lines.length,i+4);j++){
-     const next=lines[j].replace(/\s+(?:P\.?\s*IVA|C\.?\s*F\.?|codice fiscale)\b.*$/i,'').trim();
-     if(isCandidate(next))return next;
+    if(re.test(lines[i])&&/[:\-]?\s*$/.test(lines[i])){
+     for(let j=i+1;j<Math.min(lines.length,i+4);j++){const next=cleanCandidate(lines[j]);if(next)return next;}
     }
    }
   }
+  return '';
+ };
+ const clientLabel=[/(?:cessionario\s*\/?\s*committente|cliente|destinatario)\s*[:\-]\s*(.+)$/i];
+ const supplierLabel=[/(?:fornitore|cedente\s*\/?\s*prestatore)\s*[:\-]\s*(.+)$/i];
+ const isReceived=String(invoiceType).toLowerCase().includes('ricev');
+ const labelled=findLabel(isReceived?supplierLabel:clientLabel);
+ if(labelled)return labelled;
+ // Fattura emessa: il cliente è normalmente indicato dopo il numero/data documento,
+ // prima della tabella dei beni/servizi. Non prendere l'intestazione dell'emittente.
+ if(!isReceived){
+  const invIdx=lines.findIndex(s=>/FATTURA\s*(?:NUMERO|N(?:R|UM)?\.?|#)/i.test(s));
+  if(invIdx>=0){
+   const section=lines.slice(invIdx+1).slice(0,20);
+   const stop=section.findIndex(s=>/^(?:descrizione|dettaglio|beni\s+e\s+servizi|quantit[aà]|codice\s+articolo)\b/i.test(s)||forbidden.test(s));
+   const candidates=section.slice(0,stop<0?section.length:stop);
+   const legal=candidates.map(cleanCandidate).find(s=>s&&legalRe.test(s));
+   if(legal)return legal;
+   const plausible=candidates.map(cleanCandidate).find(s=>s&&/[A-ZÀ-Ü]/.test(s)&&s.length>=6);
+   if(plausible)return plausible;
+  }
  }
- // Fallback: ragione sociale isolata nell'intestazione, prima dell'inizio delle righe di dettaglio.
- const stop=lines.findIndex(s=>/^(?:descrizione|dettaglio|beni\s+e\s+servizi|quantit[aà]|riepilogo\s+iva|dati\s+pagamento|codice\s+articolo)\b/i.test(s)||forbidden.test(s));
- const header=lines.slice(0,stop<0?Math.min(lines.length,18):stop);
- const legalRe=/\b(?:S\.?\s*R\.?\s*L\.?S?\.?|S\.?\s*P\.?\s*A\.?|S\.?\s*A\.?\s*S\.?|S\.?\s*N\.?\s*C\.?|LTD|GMBH|LLC|INC|PLC)\b/i;
- const legal=header.find(s=>isCandidate(s)&&legalRe.test(s));
- if(legal)return legal;
- // Ultimo fallback solo per nominativi chiaramente etichettati, altrimenti campo vuoto.
+ // Fattura ricevuta: il fornitore è nell'intestazione, prima del destinatario.
+ const recipientIdx=lines.findIndex(s=>/^(?:DESTINATARIO|CLIENTE|CESSIONARIO\s*\/?\s*COMMITTENTE)\b/i.test(s));
+ const header=lines.slice(0,recipientIdx<0?Math.min(lines.length,18):recipientIdx);
+ const issuer=header.map(cleanCandidate).find(s=>s&&legalRe.test(s));
+ if(issuer)return issuer;
+ // Fallback solo su un'etichetta esplicita: niente nomi indovinati.
  return '';
 }
 
@@ -237,7 +247,7 @@ function parseInvoiceText(txt){
  }
  const amounts=[...flat.matchAll(/(?:€\s*)?([0-9]{1,3}(?:[. ]?[0-9]{3})*,[0-9]{2}|[0-9]+,[0-9]{2})\s*€?/g)].map(m=>Number(m[1].replace(/[. ]/g,'').replace(',','.'))).filter(n=>n>0);
  if(!total&&amounts.length)total=Math.max(...amounts);
- const who=extractInvoiceCounterparty(txt);
+ const who=extractInvoiceCounterparty(txt,'Emessa');
  return {num:numM?numM[1]:'',date,dueDate,who,amount:total,base,vat};
 }
 async function loadSheetJS(){
@@ -587,7 +597,7 @@ async function readOneInvoice(file,idx,total){
   const flat=txt.replace(/\s+/g,' ');
   if(!d.num){const m=flat.match(/FATTURA\s+NUMERO\s*[:.]?\s*([A-Z0-9\/-]+)/i);if(m)d.num=m[1];}
   // Il nominativo viene ricavato dal parser comune e conservativo: niente scelta automatica di righe tabellari.
-  d.who=extractInvoiceCounterparty(txt);
+  d.who=extractInvoiceCounterparty(txt,d.type||'Emessa');
 
   const moneyFromLine=(line)=>{
    if(!line)return 0;
@@ -624,7 +634,7 @@ async function readOneInvoice(file,idx,total){
   const result=await Tesseract.recognize(image,'ita');
   txt=result.data.text||'';d=parseInvoiceText(txt);
  }
- d.who=extractInvoiceCounterparty(txt);
+ d.who=extractInvoiceCounterparty(txt,d.type||'Emessa');
  const readNote=name.endsWith('.numbers')?(directNumbersText?('Lettura strutturata: '+directTablesCount+' tabelle. '):('Lettura strutturata non riuscita: '+(directReadError||'nessun dato estratto')+'. ')):'';
  return {fileName:file.name,kind,txt,d:d||{},type:'Emessa',error:readNote+((!d||(!d.amount&&!d.who)||d.ocrNeedsCheck)?'Importi da verificare: non sono stati confermati da una lettura strutturata coerente. Controlla la fattura originale.':'')};
 }
@@ -638,7 +648,7 @@ function renderInvoiceBatch(){
  <details><summary>Testo riconosciuto</summary><textarea rows="4" readonly>${esc(x.txt)}</textarea></details></div>`).join('');
  root.querySelectorAll('[data-batch]').forEach(el=>el.addEventListener('change',()=>{
   const i=Number(el.dataset.batch),field=el.dataset.field;
-  if(field==='type')invoiceBatch[i].type=el.value;
+  if(field==='type'){invoiceBatch[i].type=el.value;invoiceBatch[i].d.who=extractInvoiceCounterparty(invoiceBatch[i].txt,el.value);const whoInput=root.querySelector(`[data-batch="${i}"][data-field="who"]`);if(whoInput)whoInput.value=invoiceBatch[i].d.who||'';}
   else if(['amount','base','vat'].includes(field))invoiceBatch[i].d[field]=Number(el.value)||0;
   else invoiceBatch[i].d[field]=el.value;
  }));
